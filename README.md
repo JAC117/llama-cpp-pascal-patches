@@ -1,5 +1,7 @@
 # llama-cpp-pascal-patches
 
+UPDTAE 28/11/26 Fixed errors in mmvq-16.cu and p60-mega-x.cu
+
 Performance patches for [llama.cpp](https://github.com/ggml-org/llama.cpp), developed and measured on
 Tesla P100 (GP100, `sm_60`). Not a fork: one `.patch` file per change, applied in numeric order with zero
 fuzz, each carrying its own measurement, its kill switch and its dead ends in the comments it adds to the
