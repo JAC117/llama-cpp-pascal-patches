@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/mmvq-f16.cu b/ggml/src/ggml-cuda/mmvq-f16.cu
-index bf47650..962942d 100644
+index 5d4c810..0fc818a 100644
 --- a/ggml/src/ggml-cuda/mmvq-f16.cu
 +++ b/ggml/src/ggml-cuda/mmvq-f16.cu
-@@ -1416,23 +1416,23 @@ static void mmvq_f16_32_launch(const bool q8, const uint8_t * W, const uint8_t *
+@@ -1432,23 +1432,23 @@ static void mmvq_f16_32_launch(const bool q8, const uint8_t * W, const uint8_t *
      for (int64_t c0 = 0; c0 < ncols; c0 += n0) {
          const int64_t n = std::min(n0, ncols - c0);
          auto go = [&](auto q8t, auto ncc) {
@@ -25,14 +25,14 @@ index bf47650..962942d 100644
                  }
              };
              constexpr int cfg = 0;
--            int rpw = cfg ? cfg/10 : K32_RPW(Q8, NC); if (glu && rpw > 4) { rpw = 4; }
--            const int nwt = cfg ? cfg%10 : K32_NWT(Q8, NC);
-+            int rpw = cfg ? cfg/10 : K32_RPW(Q8T::value, NCT::value); if (glu && rpw > 4) { rpw = 4; }
-+            const int nwt = cfg ? cfg%10 : K32_NWT(Q8T::value, NCT::value);
+-            constexpr int rpw_raw = cfg ? cfg/10 : K32_RPW(Q8, NC);
+-            constexpr int nwt = cfg ? cfg%10 : K32_NWT(Q8, NC);
++            constexpr int rpw_raw = cfg ? cfg/10 : K32_RPW(Q8T::value, NCT::value);
++            constexpr int nwt = cfg ? cfg%10 : K32_NWT(Q8T::value, NCT::value);
              using I1 = std::integral_constant<int, 1>; using I2 = std::integral_constant<int, 2>;
              using I4 = std::integral_constant<int, 4>; using I8 = std::integral_constant<int, 8>;
-             if (rpw == 2) { if (nwt == 1) run(I2{}, I1{}); else if (nwt == 2) run(I2{}, I2{}); else run(I2{}, I4{}); }
-@@ -1715,12 +1715,12 @@ static void mmvq_f16_s32_launch(const uint8_t * W, const uint8_t * W2, const int
+             if constexpr (rpw_raw == 2) {
+@@ -1739,12 +1739,12 @@ static void mmvq_f16_s32_launch(const uint8_t * W, const uint8_t * W2, const int
      const int nw = (int) ((K + MMVQ_F16_WIN - 1)/MMVQ_F16_WIN);
      mmvq_f16_columns(ncols, [&](const int64_t c0, const int64_t n) {
          mmvq_s32_nc(n, [&](auto ncc) {
@@ -47,7 +47,7 @@ index bf47650..962942d 100644
                      W, W2, row_bytes, xs + c0*K, sc + c0*nw, Y + c0*sy, sy, (int) rows, (int) K);
              };
              if (glu) {
-@@ -2787,17 +2787,17 @@ static void mmvq_f16_gen_launch(const ggml_type type, const uint8_t * W, const u
+@@ -2813,17 +2813,17 @@ static void mmvq_f16_gen_launch(const ggml_type type, const uint8_t * W, const u
          return;
      }
      mmvq_f16_gen_dispatch(type, [&](auto tt) {
@@ -68,7 +68,7 @@ index bf47650..962942d 100644
                      W, nullptr, row_bytes, xs + c0*K, sc + c0*nw, Y + c0*sy, sy, (int) rows, (int) K);
              }
          });
-@@ -3032,15 +3032,15 @@ bool ggml_cuda_mmvq_f16_try(ggml_backend_cuda_context & ctx, const ggml_tensor *
+@@ -3057,15 +3057,15 @@ bool ggml_cuda_mmvq_f16_try(ggml_backend_cuda_context & ctx, const ggml_tensor *
      // warps of a block split K over one row, so there are enough blocks and warps to cover the GPU
      int64_t c0 = 0, nc = ncols; // the column range of the current launch
      auto launch = [&](auto rpw, auto nwt, auto ks, auto minb) {
