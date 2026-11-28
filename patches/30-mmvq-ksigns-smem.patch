@@ -1,5 +1,5 @@
 diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
-index 15b656fc8..27c7a0a62 100644
+index 97a7c00b6..a29a6cc17 100644
 --- a/ggml/src/ggml-cuda/mmvq.cu
 +++ b/ggml/src/ggml-cuda/mmvq.cu
 @@ -776,6 +776,10 @@ static __global__ void mul_mat_vec_q(

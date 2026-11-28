@@ -1,5 +1,5 @@
 diff --git a/ggml/src/ggml-cuda/common.cuh b/ggml/src/ggml-cuda/common.cuh
-index 8815f517d..45c5760b3 100644
+index eab61cc1c..1c321e47d 100644
 --- a/ggml/src/ggml-cuda/common.cuh
 +++ b/ggml/src/ggml-cuda/common.cuh
 @@ -326,6 +326,9 @@ static const char * cu_get_error_str(CUresult err) {
@@ -12,7 +12,7 @@ index 8815f517d..45c5760b3 100644
  static bool fp16_available(const int cc) {
      return ggml_cuda_highest_compiled_arch(cc) >= GGML_CUDA_CC_PASCAL ||
          (GGML_CUDA_CC_IS_MTHREADS(cc) && cc >= GGML_CUDA_CC_PH1);
-@@ -1408,6 +1411,8 @@ struct ggml_cuda_graph;
+@@ -1414,6 +1417,8 @@ struct ggml_cuda_graph;
  struct ggml_cuda_stream_context;
  
  struct ggml_backend_cuda_context {
@@ -22,10 +22,10 @@ index 8815f517d..45c5760b3 100644
      std::string name;
      cudaEvent_t copy_event = nullptr;
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index e07a72fd8..e3a7514db 100644
+index d93397ad3..d6c9173d1 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
-@@ -7020,6 +7020,15 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend,
+@@ -3620,6 +3620,15 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend,
  
      ggml_cuda_set_device(cuda_ctx->device);
  
@@ -42,7 +42,7 @@ index e07a72fd8..e3a7514db 100644
      // reuse for a different tensor, so it must not outlive the graph that filled it
      cuda_ctx->q8_1_cache_clear();
 diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
-index 2b06cf230..32a6004ca 100644
+index ceb057ad8..4ae219622 100644
 --- a/ggml/src/ggml-cuda/mmvq.cu
 +++ b/ggml/src/ggml-cuda/mmvq.cu
 @@ -1949,6 +1949,27 @@ void ggml_cuda_mul_mat_vec_q(
@@ -74,7 +74,7 @@ index 2b06cf230..32a6004ca 100644
          return;
      }
 diff --git a/src/llama-context.cpp b/src/llama-context.cpp
-index 4ef237893..c9dd4a407 100644
+index 4d91d92c1..a2a923a2e 100644
 --- a/src/llama-context.cpp
 +++ b/src/llama-context.cpp
 @@ -1985,8 +1985,13 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
@@ -120,10 +120,10 @@ index 4ef237893..c9dd4a407 100644
          if (use_slot && dec_cur >= 0) {
              dec_slots[slot].valid = true;
 diff --git a/src/llama-graph.cpp b/src/llama-graph.cpp
-index a96577f11..bbc69c5c2 100644
+index 31200d0d1..d930894d6 100644
 --- a/src/llama-graph.cpp
 +++ b/src/llama-graph.cpp
-@@ -3201,19 +3201,42 @@ ggml_tensor * llm_graph_context::build_attn_mha(
+@@ -3213,19 +3213,42 @@ ggml_tensor * llm_graph_context::build_attn_mha(
              v = ggml_cast(ctx0, v, GGML_TYPE_F16);
          }
  

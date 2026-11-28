@@ -18,10 +18,9 @@
 # still exit 0. If the ref check fails, the patches are not applied at all.
 set -uo pipefail
 
-PINNED_REF="v1.1.0"
-# the commit the annotated tag peels to, not the tag object sha: `git rev-parse v1.1.0` answers with
-# the tag object (bdda03620), `git rev-parse v1.1.0^{commit}` answers with what you can check out.
-PINNED_COMMIT="171527522"
+PINNED_REF="master"
+PINNED_COMMIT="16f090f92"
+PINNED_SHA="16f090f92c0e2ac6dfddcaf93589a9b158c598c7"
 SOURCE="https://github.com/ggml-org/llama.cpp"
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -63,10 +62,20 @@ else
     [ -e "$target" ] && [ -z "$(ls -A "$target" 2>/dev/null)" ] || [ ! -e "$target" ] || {
         echo "$target exists and is not an empty llama.cpp clone; use --force to remove it" >&2; exit 2; }
     [ "$force" -eq 1 ] && { echo "removing existing $target"; rm -rf "$target"; }
-    git clone --depth 1 --branch "$ref" "$SOURCE" "$target" || exit 1
+    if [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then
+        git init -q "$target" && git -C "$target" remote add origin "$SOURCE" &&
+            git -C "$target" fetch --depth 1 origin "$ref" && git -C "$target" checkout -q FETCH_HEAD || exit 1
+    else
+        git clone --depth 1 --branch "$ref" "$SOURCE" "$target" || exit 1
+    fi
 fi
 
 full=$(git -C "$target" rev-parse HEAD)
+if [ "$ref" = "$PINNED_REF" ] && [ "$commit" = "$PINNED_COMMIT" ] && [ "${full#"$PINNED_COMMIT"}" = "$full" ]; then
+    git -C "$target" fetch -q --depth 1 origin "$PINNED_SHA" &&
+        git -C "$target" checkout -q FETCH_HEAD || exit 1
+    full=$(git -C "$target" rev-parse HEAD)
+fi
 actual=$(git -C "$target" rev-parse --short HEAD)
 if [ -n "$commit" ] && [ "${full#"$commit"}" = "$full" ]; then
     echo "HEAD is $actual ($full), expected a tree starting with $commit - this patch set is generated at" >&2

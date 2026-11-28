@@ -1,5 +1,5 @@
 diff --git a/ggml/src/ggml-cuda/mmvq-f16.cu b/ggml/src/ggml-cuda/mmvq-f16.cu
-index 5d4c810..0fc818a 100644
+index 5d4c8108e..0fc818a48 100644
 --- a/ggml/src/ggml-cuda/mmvq-f16.cu
 +++ b/ggml/src/ggml-cuda/mmvq-f16.cu
 @@ -1432,23 +1432,23 @@ static void mmvq_f16_32_launch(const bool q8, const uint8_t * W, const uint8_t *
@@ -92,7 +92,7 @@ index 5d4c810..0fc818a 100644
      };
      using I = std::integral_constant<int, 1>;
 diff --git a/ggml/src/ggml-cuda/mmvq-p100-body.cu b/ggml/src/ggml-cuda/mmvq-p100-body.cu
-index ad05020..c64e9f5 100644
+index 8fb1d28f3..1e260b2ed 100644
 --- a/ggml/src/ggml-cuda/mmvq-p100-body.cu
 +++ b/ggml/src/ggml-cuda/mmvq-p100-body.cu
 @@ -62,31 +62,31 @@ static constexpr __device__ vec_dot_q_cuda_t get_vec_dot_q_cuda(ggml_type type)
@@ -263,7 +263,7 @@ index ad05020..c64e9f5 100644
  // output rows per block for q4_K/q5_K at one column (see calc_rows_per_block)
  #define P100_KQ45_ROWS 4
 diff --git a/ggml/src/ggml-cuda/p60-mega-x.cu b/ggml/src/ggml-cuda/p60-mega-x.cu
-index 90f7e6f..82cb810 100644
+index 90f7e6f76..82cb810c3 100644
 --- a/ggml/src/ggml-cuda/p60-mega-x.cu
 +++ b/ggml/src/ggml-cuda/p60-mega-x.cu
 @@ -38,18 +38,18 @@ __device__ __forceinline__ void grid_sync() {

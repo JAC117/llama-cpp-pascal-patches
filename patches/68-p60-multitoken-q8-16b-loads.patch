@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/p60-fa.cu b/ggml/src/ggml-cuda/p60-fa.cu
-index 53fb66703..2ed32b31b 100644
+index 1ce985d3f..d77c19046 100644
 --- a/ggml/src/ggml-cuda/p60-fa.cu
 +++ b/ggml/src/ggml-cuda/p60-fa.cu
-@@ -263,7 +263,7 @@ namespace at {
+@@ -266,7 +266,7 @@ namespace at {
  using namespace p60mt;
  
  constexpr int D = 2048, NQ = 16, NKV = 2, HD = 256, QF = NQ * 2 * HD, KVN = NKV * HD, O = NQ * HD;
@@ -11,7 +11,7 @@ index 53fb66703..2ed32b31b 100644
  constexpr int NROW1 = QF + 2 * KVN; // q (+gate), k, v rows
  
  struct PreParams {
-@@ -460,7 +460,7 @@ __global__ void __launch_bounds__(NT, 1) attn_post_kernel(const PostParams P) {
+@@ -463,7 +463,7 @@ __global__ void __launch_bounds__(NT, 1) attn_post_kernel(const PostParams P) {
              for (int i = 0; i < 16; i++) {
                  const float vv[4] = {xv[i].x, xv[i].y, xv[i].z, xv[i].w};
  #pragma unroll
@@ -21,7 +21,7 @@ index 53fb66703..2ed32b31b 100644
          }
          __syncthreads();
 diff --git a/ggml/src/ggml-cuda/p60-mega-t.cu b/ggml/src/ggml-cuda/p60-mega-t.cu
-index bcdb8fee4..38a19c3bd 100644
+index a5ba1eeb1..19d7f4186 100644
 --- a/ggml/src/ggml-cuda/p60-mega-t.cu
 +++ b/ggml/src/ggml-cuda/p60-mega-t.cu
 @@ -417,7 +417,7 @@ using namespace mt;

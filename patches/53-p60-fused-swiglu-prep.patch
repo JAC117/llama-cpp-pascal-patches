@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/common.cuh b/ggml/src/ggml-cuda/common.cuh
-index 7fe8a995d..1a3174ea3 100644
+index 3add5867f..65ff7ccd1 100644
 --- a/ggml/src/ggml-cuda/common.cuh
 +++ b/ggml/src/ggml-cuda/common.cuh
-@@ -1458,15 +1458,20 @@ struct ggml_backend_cuda_context {
+@@ -1464,15 +1464,20 @@ struct ggml_backend_cuda_context {
          gdn_rows_src = nullptr;
      }
  
@@ -32,7 +32,7 @@ index 7fe8a995d..1a3174ea3 100644
  
      // Forget the key, keep the buffer.  Called at the top of every graph computation.
      void q8_1_cache_clear() {
-@@ -1475,10 +1480,12 @@ struct ggml_backend_cuda_context {
+@@ -1481,10 +1486,12 @@ struct ggml_backend_cuda_context {
          q8_1_cache_stream = nullptr;
          q8_1_cache_size   = 0;
  
@@ -49,7 +49,7 @@ index 7fe8a995d..1a3174ea3 100644
      }
  
      void q8_1_cache_free() {
-@@ -1487,10 +1494,12 @@ struct ggml_backend_cuda_context {
+@@ -1493,10 +1500,12 @@ struct ggml_backend_cuda_context {
              q8_1_cache_mem = nullptr;
              q8_1_cache_cap = 0;
          }
@@ -381,10 +381,10 @@ index 64a00549b..e3d7b9593 100644
  }
  
 diff --git a/tests/test-backend-ops.cpp b/tests/test-backend-ops.cpp
-index b6a2315a0..c9a2134c8 100644
+index 04de844f6..04b67d0aa 100644
 --- a/tests/test-backend-ops.cpp
 +++ b/tests/test-backend-ops.cpp
-@@ -6731,6 +6731,58 @@ struct test_mul_mat_id_w4a4 : public test_mul_mat_id {
+@@ -7079,6 +7079,58 @@ struct test_mul_mat_id_w4a4 : public test_mul_mat_id {
      }
  };
  
@@ -443,7 +443,7 @@ index b6a2315a0..c9a2134c8 100644
  // RMS_NORM * weight feeding a matmul: on sm_60 with GGML_CUDA_P60_MMVQ=1 the fused norm also fills the
  // mmvq-p60 activation cache, and the matmul reads it from there (MUL_MAT_ID through a reshape view)
  struct test_p60_norm_matmul : public test_case {
-@@ -13186,6 +13238,13 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
+@@ -13660,6 +13712,13 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
      test_cases.emplace_back(new test_mul_mat_id(GGML_TYPE_F16, GGML_TYPE_F32, 160, 8, true, 4096, 32, 7168));
  #endif
  

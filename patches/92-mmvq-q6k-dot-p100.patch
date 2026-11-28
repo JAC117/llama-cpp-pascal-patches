@@ -1,5 +1,5 @@
 diff --git a/ggml/src/ggml-cuda/mmvq-p100-body.cu b/ggml/src/ggml-cuda/mmvq-p100-body.cu
-index 5a4dfcf68..ec43042fa 100644
+index 8964f7221..8fb1d28f3 100644
 --- a/ggml/src/ggml-cuda/mmvq-p100-body.cu
 +++ b/ggml/src/ggml-cuda/mmvq-p100-body.cu
 @@ -109,7 +109,12 @@ static constexpr __device__ vec_dot_q_cuda_t get_vec_dot_q_cuda(ggml_type type)
@@ -53,7 +53,7 @@ index 5a4dfcf68..ec43042fa 100644
      // NVIDIA: P100, Volta, Ada Lovelace, and Blackwell always use MMVQ for MUL_MAT_ID.
      if (GGML_CUDA_CC_IS_NVIDIA(cc)) {
          if (cc == GGML_CUDA_CC_PASCAL || cc == GGML_CUDA_CC_VOLTA || cc >= GGML_CUDA_CC_ADA_LOVELACE) {
-@@ -835,7 +845,7 @@ static constexpr __host__ __device__ bool mmvq_two_rows_ncols1(ggml_type type) {
+@@ -835,7 +845,7 @@ static constexpr __host__ __device__ int calc_nwarps(ggml_type type, int ncols_d
      }
  }
  
@@ -62,7 +62,7 @@ index 5a4dfcf68..ec43042fa 100644
      if (table_id == MMVQ_PARAMETERS_GENERIC || table_id == MMVQ_PARAMETERS_GCN || table_id == MMVQ_PARAMETERS_TURING || table_id == MMVQ_PARAMETERS_GB10) {
          switch (ncols_dst) {
              case 1:
-@@ -2287,7 +2297,7 @@ static int64_t ggml_cuda_mmvq_chunk_width(const ggml_type type) {
+@@ -2286,7 +2296,7 @@ static int64_t ggml_cuda_mmvq_chunk_width(const ggml_type type) {
      return type == GGML_TYPE_Q6_K || type == GGML_TYPE_Q5_K ? 5 : MMVQ_MAX_BATCH_SIZE;
  }
  
@@ -71,7 +71,7 @@ index 5a4dfcf68..ec43042fa 100644
      static const int64_t max_cols = [] {
          const char * s = getenv("GGML_CUDA_MMVQ_CHUNK_MAX");
          return std::min(s ? (int64_t) atoi(s) : (int64_t) 28, 5*MMVQ_CHUNK_MAX_CHUNKS);
-@@ -2305,7 +2315,7 @@ bool ggml_cuda_mmvq_chunked_ok(const int cc, const ggml_tensor * src0, const ggm
+@@ -2304,7 +2314,7 @@ bool ggml_cuda_mmvq_chunked_ok(const int cc, const ggml_tensor * src0, const ggm
  static void ggml_cuda_mul_mat_vec_q_chunks(ggml_backend_cuda_context & ctx, const ggml_tensor * src0,
                                             const ggml_tensor * src1, ggml_tensor * dst);
  
@@ -80,7 +80,7 @@ index 5a4dfcf68..ec43042fa 100644
                                       const ggml_tensor * src1, ggml_tensor * dst) {
      if (!ggml_cuda_mmvq_chunked_ok(ggml_cuda_info().devices[ctx.device].cc, src0, src1, dst)) {
          return false;
-@@ -2316,7 +2326,7 @@ bool ggml_cuda_mul_mat_vec_q_chunked(ggml_backend_cuda_context & ctx, const ggml
+@@ -2315,7 +2325,7 @@ bool ggml_cuda_mul_mat_vec_q_chunked(ggml_backend_cuda_context & ctx, const ggml
  
  // A quantized src0 whose rows are a view (non-contiguous) with no non-contiguous fp16 converter cannot
  // take the cuBLAS path; the mat-vec kernels read strided rows, so run it as mat-vec column chunks.
@@ -89,6 +89,29 @@ index 5a4dfcf68..ec43042fa 100644
                                               const ggml_tensor * src1, ggml_tensor * dst) {
      const int64_t n = src1->ne[1];
      if (!ggml_is_quantized(src0->type) || ggml_is_contiguously_allocated(src0) ||
+diff --git a/ggml/src/ggml-cuda/mmvq-p100-body.cu.orig b/ggml/src/ggml-cuda/mmvq-p100-body.cu.orig
+index 5daac5a46..8964f7221 100644
+--- a/ggml/src/ggml-cuda/mmvq-p100-body.cu.orig
++++ b/ggml/src/ggml-cuda/mmvq-p100-body.cu.orig
+@@ -1,5 +1,6 @@
+ #include "mmvq.cuh"
+ #include "mmvq-p100-body.cuh"
++#include "mmvq-f16.cuh"
+ #include "quantize.cuh"
+ #include "unary.cuh"
+ #include "vecdotq.cuh"
+@@ -2149,7 +2150,10 @@ void ggml_cuda_mul_mat_vec_q_p100(
+     const int64_t ne11a = ids ? ne11 : ggml_cuda_active_cols(ne11);
+     const int64_t ne1a  = ids ? ne1  : (ne11a < ne11 ? ne11a : ne1);
+ 
+-    // adoption candidate: their mmvq-f16.cu subsystem is not taken; the integer path runs
++    // Pascal: fp16 path for the verify widths where it is faster (mmvq-f16.cu, patch 91)
++    if (!ids && !fusion && ggml_cuda_mmvq_f16_try(ctx, src0, src1, dst, ne11a)) {
++        return;
++    }
+ 
+     const int64_t ne10_padded = GGML_PAD(ne10, MATRIX_ROW_PADDING);
+     const size_t  q8_1_bytes  = ne13*ne12 * ne11a*ne10_padded * sizeof(block_q8_1)/QK8_1;
 diff --git a/ggml/src/ggml-cuda/vecdotq-p100.cuh b/ggml/src/ggml-cuda/vecdotq-p100.cuh
 index be66bc4e6..b5e96f6b5 100644
 --- a/ggml/src/ggml-cuda/vecdotq-p100.cuh
