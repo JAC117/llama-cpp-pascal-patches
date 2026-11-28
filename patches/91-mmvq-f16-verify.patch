@@ -23,12 +23,10 @@ new file mode 100644
 index 000000000..bf4765009
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/mmvq-f16.cu
-@@ -0,0 +1,3091 @@
+@@ -0,0 +1,3117 @@
 +#include "mmvq-f16.cuh"
 +#include "unary.cuh"
 +#include "mmvq.cuh"
-+
-+#include <unordered_map>
 +
 +// q6_K x f32 matvec for 2..16 columns on Pascal, in fp16 with short chains folded into fp32.
 +// 2..5 columns are one speculative sequence's verify; 6..16 are several sequences verified together
@@ -225,6 +223,21 @@ index 000000000..bf4765009
 +    return (x > 20.0f) ? x : logf(1.0f + expf(x)); // op_softplus (unary.cu)
 +}
 +
++// Coalesced 16-byte load for shared-memory staging that avoids reading past the end of the tensor
++// on the final row/window when (m + bytes) is not a multiple of 16.
++static __device__ __forceinline__ uint4 mmvq_f16_ld_stg(const uint4 * g16, const int k, const int valid_bytes, const bool tail_row) {
++    if (__builtin_expect(!tail_row || k*16 + 16 <= valid_bytes, 1)) {
++        return __ldg(g16 + k);
++    }
++    const uint8_t * p = (const uint8_t *) (g16 + k);
++    const int rem = valid_bytes - k*16;
++    uint32_t u[4] = { 0, 0, 0, 0 };
++    for (int b = 0; b < rem; ++b) {
++        u[b >> 2] |= (uint32_t) __ldg(p + b) << (8*(b & 3));
++    }
++    return make_uint4(u[0], u[1], u[2], u[3]);
++}
++
 +// GLU: the FFN's gate and up matvecs and the SWIGLU after them in one launch. Each warp takes RPW/2
 +// output rows: its first RPW/2 row slots walk the gate matrix (W), the rest the same rows of up
 +// (gate.W2), and the epilogue writes silu(gate) * up with the unfused SWIGLU kernel's expression.
@@ -302,12 +315,13 @@ index 000000000..bf4765009
 +            const int m = (int) ((uintptr_t) g & 15); // a multiple of 4
 +            wb[i] = (const uint32_t *) wst[wid][i] + (m >> 2);
 +            const uint4 * g16 = (const uint4 *) (g - m);
-+            const int nu = (m + nblk*210 + 15)/16;
++            const int valid = m + nblk*210, nu = (valid + 15)/16;
++            const bool tail = win + 1 == nw && min(row0 + (GLU ? i % ORW : i), rows - 1) == rows - 1;
 +#pragma unroll
 +            for (int r = 0; r < (NU + 31)/32; ++r) {
 +                const int k = r*32 + lane;
 +                if (k < nu) {
-+                    wst[wid][i][k] = __ldg(g16 + k);
++                    wst[wid][i][k] = mmvq_f16_ld_stg(g16, k, valid, tail);
 +                }
 +            }
 +        }
@@ -676,12 +690,13 @@ index 000000000..bf4765009
 +            const int m = (int) ((uintptr_t) g & 15);
 +            wb[i] = (const uint8_t *) wst[wid][i] + m;
 +            const uint4 * g16 = (const uint4 *) (g - m);
-+            const int nu = (m + wbytes + 15)/16;
++            const int valid = m + wbytes, nu = (valid + 15)/16;
++            const bool tail = win + 1 == nw && min(row0 + i % ORW, rows - 1) == rows - 1;
 +#pragma unroll
 +            for (int r = 0; r < (NU + 31)/32; ++r) {
 +                const int k = r*32 + lane;
 +                if (k < nu) {
-+                    wst[wid][i][k] = __ldg(g16 + k);
++                    wst[wid][i][k] = mmvq_f16_ld_stg(g16, k, valid, tail);
 +                }
 +            }
 +        }
@@ -1124,12 +1139,13 @@ index 000000000..bf4765009
 +                const int m = (int) ((uintptr_t) g & 15);
 +                wb[i] = (const uint8_t *) wst[wid][i] + m;
 +                const uint4 * g16 = (const uint4 *) (g - m);
-+                const int nu = (m + nblk*BS + 15)/16;
++                const int valid = m + nblk*BS, nu = (valid + 15)/16;
++                const bool tail = win + 1 == nw && min(row0 + i % ORW, rows - 1) == rows - 1;
 +#pragma unroll
 +                for (int r = 0; r < (NU + 31)/32; ++r) {
 +                    const int k = r*32 + lane;
 +                    if (k < nu) {
-+                        wst[wid][i][k] = __ldg(g16 + k);
++                        wst[wid][i][k] = mmvq_f16_ld_stg(g16, k, valid, tail);
 +                    }
 +                }
 +            }
@@ -1219,8 +1235,10 @@ index 000000000..bf4765009
 +    }
 +}
 +
-+// runtime config for sweeps (the final file hard-codes the winners)
-+static int g_k23_var = 0;
++// compile-time config (hard-codes the sweep winner; override K23_VAR to sweep)
++#ifndef K23_VAR
++#define K23_VAR 0
++#endif
 +template <ggml_type T, int NC, int RPW, int NWT, int STG, int MINB>
 +static void mmvq_f16_k23_go(const uint8_t * W, const uint8_t * W2, const int64_t row_bytes, const __half * xs, const float * sc,
 +                            float * Y, const int64_t sy, const int64_t rows, const int64_t K, const bool glu, cudaStream_t stream) {
@@ -1238,19 +1256,18 @@ index 000000000..bf4765009
 +template <ggml_type T, int NC>
 +static void mmvq_f16_k23_var(const uint8_t * W, const uint8_t * W2, const int64_t row_bytes, const __half * xs, const float * sc,
 +                             float * Y, const int64_t sy, const int64_t rows, const int64_t K, const bool glu, cudaStream_t stream) {
-+#define K23V(id, RPW, NWT, STG, MINB) case id: mmvq_f16_k23_go<T, NC, RPW, NWT, STG, MINB>(W, W2, row_bytes, xs, sc, Y, sy, rows, K, glu, stream); break;
-+    switch (g_k23_var) {
-+        K23V(0, 4, 2, 1, 6)
-+        K23V(1, 4, 2, 0, 6)
-+        K23V(2, 2, 2, 1, 8)
-+        K23V(3, 2, 2, 0, 8)
-+        K23V(4, 4, 1, 0, 8)
-+        K23V(5, 2, 1, 0, 12)
-+        K23V(6, 4, 1, 1, 8)
-+        K23V(7, 8, 1, 0, 4)
-+        K23V(8, 1, 2, 0, 12)
-+        default: GGML_ABORT("k23 var");
-+    }
++#define K23V(id, RPW, NWT, STG, MINB) else if constexpr (K23_VAR == id) { mmvq_f16_k23_go<T, NC, RPW, NWT, STG, MINB>(W, W2, row_bytes, xs, sc, Y, sy, rows, K, glu, stream); }
++    if constexpr (false) {}
++    K23V(0, 4, 2, 1, 6)
++    K23V(1, 4, 2, 0, 6)
++    K23V(2, 2, 2, 1, 8)
++    K23V(3, 2, 2, 0, 8)
++    K23V(4, 4, 1, 0, 8)
++    K23V(5, 2, 1, 0, 12)
++    K23V(6, 4, 1, 1, 8)
++    K23V(7, 8, 1, 0, 4)
++    K23V(8, 1, 2, 0, 12)
++    else { GGML_ABORT("k23 var"); }
 +#undef K23V
 +}
 +template <ggml_type T>
@@ -1258,7 +1275,6 @@ index 000000000..bf4765009
 +                                float * Y, const int64_t sy, const int64_t rows, const int64_t K, const int64_t ncols, const bool glu, cudaStream_t stream) {
 +    const int nw = (int) ((K + MMVQ_F16_WIN - 1)/MMVQ_F16_WIN);
 +    mmvq_f16_columns(ncols, [&](const int64_t c0, const int64_t nc) {
-+        const uint8_t * W_ = W; (void) W_;
 +        auto f = [&](auto ncc) {
 +            constexpr int NC = decltype(ncc)::value;
 +            mmvq_f16_k23_var<T, NC>(W, W2, row_bytes, xs + c0*K, sc + c0*nw, Y + c0*sy, sy, rows, K, glu, stream);
@@ -1457,13 +1473,21 @@ index 000000000..bf4765009
 +                }
 +            };
 +            constexpr int cfg = 0;
-+            int rpw = cfg ? cfg/10 : K32_RPW(Q8, NC); if (glu && rpw > 4) { rpw = 4; }
-+            const int nwt = cfg ? cfg%10 : K32_NWT(Q8, NC);
++            constexpr int rpw_raw = cfg ? cfg/10 : K32_RPW(Q8, NC);
++            constexpr int nwt = cfg ? cfg%10 : K32_NWT(Q8, NC);
 +            using I1 = std::integral_constant<int, 1>; using I2 = std::integral_constant<int, 2>;
 +            using I4 = std::integral_constant<int, 4>; using I8 = std::integral_constant<int, 8>;
-+            if (rpw == 2) { if (nwt == 1) run(I2{}, I1{}); else if (nwt == 2) run(I2{}, I2{}); else run(I2{}, I4{}); }
-+            else if (rpw == 4) { if (nwt == 1) run(I4{}, I1{}); else if (nwt == 2) run(I4{}, I2{}); else run(I4{}, I4{}); }
-+            else { if (nwt == 1) run(I8{}, I1{}); else if (nwt == 2) run(I8{}, I2{}); else run(I8{}, I4{}); }
++            if constexpr (rpw_raw == 2) {
++                if constexpr (nwt == 1) run(I2{}, I1{}); else if constexpr (nwt == 2) run(I2{}, I2{}); else run(I2{}, I4{});
++            } else if constexpr (rpw_raw == 4) {
++                if constexpr (nwt == 1) run(I4{}, I1{}); else if constexpr (nwt == 2) run(I4{}, I2{}); else run(I4{}, I4{});
++            } else {
++                if (glu) {
++                    if constexpr (nwt == 1) run(I4{}, I1{}); else if constexpr (nwt == 2) run(I4{}, I2{}); else run(I4{}, I4{});
++                } else {
++                    if constexpr (nwt == 1) run(I8{}, I1{}); else if constexpr (nwt == 2) run(I8{}, I2{}); else run(I8{}, I4{});
++                }
++            }
 +        };
 +        auto gq = [&](auto ncc) { if (q8) go(std::true_type{}, ncc); else go(std::false_type{}, ncc); };
 +        switch (n) {
@@ -1884,12 +1908,13 @@ index 000000000..bf4765009
 +            const int m = (int) ((uintptr_t) g & 15);
 +            wb[i] = (const uint8_t *) wst[wid][i] + m;
 +            const uint4 * g16 = (const uint4 *) (g - m);
-+            const int nu = (m + wbytes + 15)/16;
++            const int valid = m + wbytes, nu = (valid + 15)/16;
++            const bool tail = win + 1 == nw && min(row0 + i % ORW, rows - 1) == rows - 1;
 +#pragma unroll
 +            for (int r = 0; r < (NU + 31)/32; ++r) {
 +                const int k = r*32 + lane;
 +                if (k < nu) {
-+                    wst[wid][i][k] = __ldg(g16 + k);
++                    wst[wid][i][k] = mmvq_f16_ld_stg(g16, k, valid, tail);
 +                }
 +            }
 +        }
@@ -2045,12 +2070,13 @@ index 000000000..bf4765009
 +            const int m = (int) ((uintptr_t) g & 15);
 +            wb[i] = (const uint8_t *) wst[wid][i] + m;
 +            const uint4 * g16 = (const uint4 *) (g - m);
-+            const int nu = (m + wbytes + 15)/16;
++            const int valid = m + wbytes, nu = (valid + 15)/16;
++            const bool tail = win + 1 == nw && min(row0 + i % ORW, rows - 1) == rows - 1;
 +#pragma unroll
 +            for (int r = 0; r < (NU + 31)/32; ++r) {
 +                const int k = r*32 + lane;
 +                if (k < nu) {
-+                    wst[wid][i][k] = __ldg(g16 + k);
++                    wst[wid][i][k] = mmvq_f16_ld_stg(g16, k, valid, tail);
 +                }
 +            }
 +        }
@@ -2755,7 +2781,7 @@ index 000000000..bf4765009
 +    if (type == GGML_TYPE_Q5_K && mmvq_f16_q5_K_launch(W, W2, row_bytes, xs, sc, Y, sy, rows, K, ncols, glu, stream)) {
 +        return;
 +    }
-+    if (type == GGML_TYPE_Q4_K && !small_wide) {
++    if (type == GGML_TYPE_Q4_K && !small_wide && ((uintptr_t) W & 15) == 0 && (W2 == nullptr || ((uintptr_t) W2 & 15) == 0)) {
 +        mmvq_f16_q4_K_launch(W, W2, row_bytes, xs, sc, Y, sy, rows, K, ncols, glu, stream);
 +        return;
 +    }
@@ -2764,7 +2790,7 @@ index 000000000..bf4765009
 +        CUDA_CHECK(cudaGetLastError());
 +        return;
 +    }
-+    if (type == GGML_TYPE_IQ4_XS && ncols < 15) {
++    if (type == GGML_TYPE_IQ4_XS && ncols < 15 && ((uintptr_t) W & 7) == 0 && (W2 == nullptr || ((uintptr_t) W2 & 7) == 0)) {
 +        mmvq_f16_iq4_launch<GGML_TYPE_IQ4_XS>(W, W2, row_bytes, xs, sc, Y, sy, rows, K, ncols, glu, stream);
 +        CUDA_CHECK(cudaGetLastError());
 +        return;
@@ -2833,23 +2859,21 @@ index 000000000..bf4765009
 +
 +// The prescaled fp16 activation, reused across consecutive matmuls that read the same src1 (gate
 +// and up, the q/k/v projections), like the integer path's q8_1 cache. Keyed on the src1 node, whose
-+// contents are fixed within one graph evaluation; cleared at the start of each one. One persistent
-+// buffer per CUDA context (contexts are per device).
++// contents are fixed within one graph evaluation; cleared at the start of each one. Indexed by
++// device (fixed-size array: no cross-thread unordered_map rehash race under multi-GPU evaluation).
 +struct mmvq_f16_cache {
 +    const ggml_tensor * src1 = nullptr;
 +    const void *        data = nullptr;
 +    int64_t             ncols = 0, K = 0;
 +    void *              buf  = nullptr;
 +    size_t              cap  = 0;
-+    int                 device = -1; // the buffer's device: a freed context's address can be reused by one on another GPU
 +};
-+static std::unordered_map<const ggml_backend_cuda_context *, mmvq_f16_cache> mmvq_f16_caches;
++static mmvq_f16_cache mmvq_f16_caches[GGML_CUDA_MAX_DEVICES];
 +
 +void ggml_cuda_mmvq_f16_invalidate(ggml_backend_cuda_context & ctx) {
-+    auto it = mmvq_f16_caches.find(&ctx);
-+    if (it != mmvq_f16_caches.end()) {
-+        it->second.src1 = nullptr;
-+        it->second.data = nullptr;
++    if (ctx.device >= 0 && ctx.device < GGML_CUDA_MAX_DEVICES) {
++        mmvq_f16_caches[ctx.device].src1 = nullptr;
++        mmvq_f16_caches[ctx.device].data = nullptr;
 +    }
 +}
 +
@@ -2983,10 +3007,11 @@ index 000000000..bf4765009
 +    if (!q6 && mmvq_f16_gen_type(src0->type) && !mmvq_f16_gen_takes(src0->type, ncols)) {
 +        return false;
 +    }
-+    return !(!enabled || cc >= GGML_CUDA_CC_VOLTA || GGML_CUDA_CC_IS_AMD(cc) || !(q6 || mmvq_f16_gen_type(src0->type)) ||
++    return !(!enabled || cc != GGML_CUDA_CC_PASCAL || GGML_CUDA_CC_IS_AMD(cc) || !(q6 || mmvq_f16_gen_type(src0->type)) ||
 +            src1->type != GGML_TYPE_F32 || dst->type != GGML_TYPE_F32 || ncols < (q6 ? 2 : 1) || ncols > MMVQ_F16_MAX_COLS ||
 +            K % (q6 ? 512 : 256) != 0 || rows < min_rows || src0->ne[2] != 1 || src0->ne[3] != 1 || src1->ne[2] != 1 || src1->ne[3] != 1 ||
-+            src0->nb[1] != ggml_row_size(src0->type, K) || src1->nb[0] != sizeof(float) || dst->nb[0] != sizeof(float) ||
++            dst->ne[2] != 1 || dst->ne[3] != 1 || src0->nb[1] != ggml_row_size(src0->type, K) ||
++            src1->nb[0] != sizeof(float) || dst->nb[0] != sizeof(float) || (dst->nb[1] % sizeof(float)) != 0 ||
 +            (src1->nb[1] % 16) != 0 || ((uintptr_t) src1->data % 16) != 0 || ((uintptr_t) src0->data % 4) != 0);
 +}
 +
@@ -2995,27 +3020,21 @@ index 000000000..bf4765009
 +    const int nw = (int) ((K + MMVQ_F16_WIN - 1)/MMVQ_F16_WIN);
 +    cudaStream_t stream = ctx.stream();
 +
-+    mmvq_f16_cache & cache = mmvq_f16_caches[&ctx];
-+    if (cache.device != ctx.device) {
-+        // a stale entry from a destroyed context on another device: its buffer is not usable here
-+        if (cache.buf) {
-+            ggml_cuda_set_device(cache.device);
-+            CUDA_CHECK(cudaFree(cache.buf));
-+            ggml_cuda_set_device(ctx.device);
-+        }
-+        cache = mmvq_f16_cache();
-+        cache.device = ctx.device;
-+    }
++    GGML_ASSERT(ctx.device >= 0 && ctx.device < GGML_CUDA_MAX_DEVICES);
++    mmvq_f16_cache & cache = mmvq_f16_caches[ctx.device];
 +    const size_t xs_bytes = (size_t) ncols*K*sizeof(__half);
 +    const size_t need     = xs_bytes + (size_t) ncols*nw*sizeof(float);
-+    const bool hit = cache.src1 == src1 && cache.data == src1->data && cache.ncols == ncols && cache.K == K;
++    const bool hit = cache.src1 == src1 && cache.data == src1->data && cache.ncols == ncols && cache.K == K && cache.buf != nullptr;
 +    if (!hit) {
 +        if (cache.cap < need) {
 +            if (cache.buf) {
 +                CUDA_CHECK(cudaFree(cache.buf)); // synchronizes; only when the buffer grows
++                cache.buf = nullptr;
 +            }
 +            CUDA_CHECK(cudaMalloc(&cache.buf, need));
 +            cache.cap = need;
++            // The buffer pointer just changed: invalidate any captured CUDA graph holding the old address.
++            ctx.mmvq_q8_1_epoch++;
 +        }
 +        cache.src1 = src1; cache.data = src1->data; cache.ncols = ncols; cache.K = K;
 +    }
@@ -3050,8 +3069,14 @@ index 000000000..bf4765009
 +    const int64_t sy = dst->nb[1]/sizeof(float);
 +    const uint8_t * W = (const uint8_t *) src0->data;
 +    float * Y = (float *) dst->data;
++    auto zero_tail = [&]() {
++        if (ncols < dst->ne[1]) {
++            CUDA_CHECK(cudaMemsetAsync(Y + ncols*sy, 0, (size_t) (dst->ne[1] - ncols) * sy * sizeof(float), stream));
++        }
++    };
 +    if (src0->type != GGML_TYPE_Q6_K) {
 +        mmvq_f16_gen_launch(src0->type, W, nullptr, src0->nb[1], xs_ptr, sc_ptr, Y, sy, rows, K, ncols, false, stream);
++        zero_tail();
 +        return true;
 +    }
 +    // big matrices: 2 warps x 4 rows per block; mid-size: 1 row per warp; small (< 256 rows): the 4
@@ -3113,6 +3138,7 @@ index 000000000..bf4765009
 +    }
 +    });
 +    CUDA_CHECK(cudaGetLastError());
++    zero_tail();
 +    return true;
 +}
 diff --git a/ggml/src/ggml-cuda/mmvq-f16.cuh b/ggml/src/ggml-cuda/mmvq-f16.cuh
