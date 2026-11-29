@@ -89,29 +89,6 @@ index 8964f7221..8fb1d28f3 100644
                                               const ggml_tensor * src1, ggml_tensor * dst) {
      const int64_t n = src1->ne[1];
      if (!ggml_is_quantized(src0->type) || ggml_is_contiguously_allocated(src0) ||
-diff --git a/ggml/src/ggml-cuda/mmvq-p100-body.cu.orig b/ggml/src/ggml-cuda/mmvq-p100-body.cu.orig
-index 5daac5a46..8964f7221 100644
---- a/ggml/src/ggml-cuda/mmvq-p100-body.cu.orig
-+++ b/ggml/src/ggml-cuda/mmvq-p100-body.cu.orig
-@@ -1,5 +1,6 @@
- #include "mmvq.cuh"
- #include "mmvq-p100-body.cuh"
-+#include "mmvq-f16.cuh"
- #include "quantize.cuh"
- #include "unary.cuh"
- #include "vecdotq.cuh"
-@@ -2149,7 +2150,10 @@ void ggml_cuda_mul_mat_vec_q_p100(
-     const int64_t ne11a = ids ? ne11 : ggml_cuda_active_cols(ne11);
-     const int64_t ne1a  = ids ? ne1  : (ne11a < ne11 ? ne11a : ne1);
- 
--    // adoption candidate: their mmvq-f16.cu subsystem is not taken; the integer path runs
-+    // Pascal: fp16 path for the verify widths where it is faster (mmvq-f16.cu, patch 91)
-+    if (!ids && !fusion && ggml_cuda_mmvq_f16_try(ctx, src0, src1, dst, ne11a)) {
-+        return;
-+    }
- 
-     const int64_t ne10_padded = GGML_PAD(ne10, MATRIX_ROW_PADDING);
-     const size_t  q8_1_bytes  = ne13*ne12 * ne11a*ne10_padded * sizeof(block_q8_1)/QK8_1;
 diff --git a/ggml/src/ggml-cuda/vecdotq-p100.cuh b/ggml/src/ggml-cuda/vecdotq-p100.cuh
 index be66bc4e6..b5e96f6b5 100644
 --- a/ggml/src/ggml-cuda/vecdotq-p100.cuh

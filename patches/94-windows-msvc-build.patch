@@ -1,5 +1,5 @@
 diff --git a/ggml/src/ggml-cuda/mmvq-f16.cu b/ggml/src/ggml-cuda/mmvq-f16.cu
-index 5d4c8108e..0fc818a48 100644
+index f4a7145bc..9283d8cb2 100644
 --- a/ggml/src/ggml-cuda/mmvq-f16.cu
 +++ b/ggml/src/ggml-cuda/mmvq-f16.cu
 @@ -1432,23 +1432,23 @@ static void mmvq_f16_32_launch(const bool q8, const uint8_t * W, const uint8_t *
@@ -68,7 +68,7 @@ index 5d4c8108e..0fc818a48 100644
                      W, nullptr, row_bytes, xs + c0*K, sc + c0*nw, Y + c0*sy, sy, (int) rows, (int) K);
              }
          });
-@@ -3057,15 +3057,15 @@ bool ggml_cuda_mmvq_f16_try(ggml_backend_cuda_context & ctx, const ggml_tensor *
+@@ -3047,15 +3047,15 @@ bool ggml_cuda_mmvq_f16_try(ggml_backend_cuda_context & ctx, const ggml_tensor *
      // warps of a block split K over one row, so there are enough blocks and warps to cover the GPU
      int64_t c0 = 0, nc = ncols; // the column range of the current launch
      auto launch = [&](auto rpw, auto nwt, auto ks, auto minb) {

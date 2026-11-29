@@ -2,6 +2,11 @@
 
 81-patch performance stack for [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) targeting NVIDIA Tesla P100 (`GP100`, `sm_60`), rebased onto `master` (`16f090f92c0e2ac6dfddcaf93589a9b158c598c7`) at exact context (`patch -p1 -F0`, zero fuzz, zero offset) with bug fixes for `mmvq-f16.cu`, `mmvq-p100-body.cu`, `p60-mega-x.cu`, Windows MSVC builds, and multi-arch (`60;86`) CUDA builds.
 
+Not a fork: one `.patch` file per change, applied in numeric order with zero fuzz. Unofficial, unaffiliated with the llama.cpp project, MIT. The P60 block (52-89) is a port and retune of [Mrinohk/qwen36-p100-patches](https://github.com/Mrinohk/qwen36-p100-patches) and [qr0n/p100-llama-cpp](https://github.com/qr0n/p100-llama-cpp) work for the same cards; **90-92** are adopted from [junkgpulab/llama.cpp-p100](https://github.com/junkgpulab/llama.cpp-p100).
+
+> [!WARNING]
+> Pre-release. `16f090f92` is an untagged `master` commit (2 past `b12836`, 6 past `b12832`), and the hardware gates in [RELEASING.md](RELEASING.md) §4 (`test-backend-ops` per op vs stock, `llama-bench`, `det-logits.sh`) have **not** been run on this set yet. Measured results for the previous release are in [docs/results.md](docs/results.md).
+
 ## Quick Start
 
 ```bash
@@ -47,9 +52,9 @@ All **81 patches** (`01` through `94`) were ported 1-commit-per-patch onto `16f0
 ### 2. Bug Fixes & Build Portability (`91` & `94`)
 
 - **CUDA Graph Use-After-Free Fix (`91-mmvq-f16-verify.patch`, `mmvq_f16_prepare`)**:
-  - Increments `ctx.mmvq_q8_1_epoch++` whenever `cache.buf` is (re)allocated so `ggml_cuda_graph_update_required` invalidates any captured CUDA graph holding the freed pointer, and checks `cache.buf != nullptr` on cache hits.
-- **Thread-Safe Per-Device Activation Cache (`91-mmvq-f16-verify.patch`, `mmvq_f16_caches`)**:
-  - Replaced the unsynchronized global `std::unordered_map<const ggml_backend_cuda_context *, mmvq_f16_cache>` with a fixed-size per-device array `mmvq_f16_caches[GGML_CUDA_MAX_DEVICES]` indexed by `ctx.device`, eliminating multi-GPU `unordered_map` data races and stale context pointer reuse.
+  - Increments `ctx.mmvq_q8_1_epoch++` whenever `ctx.mmvq_f16_buf` is (re)allocated so `ggml_cuda_graph_update_required` invalidates any captured CUDA graph holding the freed pointer, and checks `ctx.mmvq_f16_buf != nullptr` on cache hits.
+- **Per-Context Activation Cache (`91-mmvq-f16-verify.patch`, `ggml_backend_cuda_context::mmvq_f16_*`)**:
+  - Replaced the unsynchronized global `std::unordered_map<const ggml_backend_cuda_context *, mmvq_f16_cache>` with cache fields owned by `ggml_backend_cuda_context` and freed in its destructor. This removes the map's cross-thread rehash race and stale context-pointer reuse, and (unlike a per-device array) keeps two contexts on one GPU (target + draft, several server models) from freeing each other's buffer underneath a captured CUDA graph.
 - **`Q4_K` (16-Byte) & `IQ4_XS` (8-Byte) Alignment Guards (`91-mmvq-f16-verify.patch`, `mmvq_f16_gen_launch`)**:
   - Added `((uintptr_t) W & 15) == 0` and `((uintptr_t) W & 7) == 0` checks (plus `W2` when `glu` is set) before dispatching to `mmvq_f16_q4_K_launch` (`LDG.E.128`) and `mmvq_f16_iq4_launch<GGML_TYPE_IQ4_XS>` (`LDG.E.64`), falling back cleanly to `mmvq_f16_gen` if unaligned.
 - **Padded Verify Trailing-Column Zeroing (`91-mmvq-f16-verify.patch`, `ggml_cuda_mmvq_f16_try`)**:
@@ -68,11 +73,12 @@ All **81 patches** (`01` through `94`) were ported 1-commit-per-patch onto `16f0
 
 ## Verification Status
 
-- **Clean-room apply (`./scripts/patch-llama.sh --check`)**: `81 / 81` patches applied (`64` files touched), `0` failed, `0` shifted hunks, wrong-commit guard verified.
-- **Tree identity (`diff -qr`)**: Byte-identical (`0` diffs) between clean-room patched `16f090f92` and the 81-commit rebase stack; `0` trailing-whitespace issues (`git diff --check`).
+- **Clean-room apply (`./scripts/patch-llama.sh --check`)**: `81 / 81` patches applied (`60` files touched), `0` failed, `0` shifted hunks, wrong-commit guard verified. The script now also rejects any patch carrying `.orig` / `.rej` / `~` backup-file sections (the first cut of this rebase leaked ~13k lines of `.orig` copies into `88`-`92`, which created 4 stray files and inflated the count to 64).
+- **Tree identity (`diff -qr`)**: Byte-identical (`0` diffs) between clean-room patched `16f090f92` and the 81-commit rebase stack, with no `.orig` / `.rej` files in either tree.
 - **CUDA & host compilation**:
   - All touched CUDA (`sm_60`) and C++ translation units + representative `fattn` / `mmq` template instances compiled cleanly under `nvcc` 12.0 + `g++`.
   - Multi-arch `60;86` CUDA compilation verified on `mmvq-p100-body.cu`, `mmvq-f16.cu`, `p60-mega-x.cu`, and `fusion.cu`.
+  - The per-context cache change to `91` (`common.cuh`, `ggml-cuda.cu`, `mmvq-f16.cu`) was made after these builds and has **not** been recompiled with `nvcc` yet.
   - `g++ -std=c++17 -fsyntax-only` passed on all 7 modified host C++ translation units.
 - **Knob & identifier sweeps (`benchmarks/knob-sweep.sh`)**: `81 / 82` environment knobs and `1,017 / 1,018` `llama_*` / `ggml_*` / `GGML_*` identifiers resolve in the patched tree (sole expected intra-set removal: `GGML_CUDA_P60_MEGA_GRAPHS`, introduced in `85` and removed in `86`).
 

@@ -47,6 +47,14 @@ done
 
 patches=$(ls "$here"/patches/*.patch 2>/dev/null | wc -l)
 [ "$patches" -gt 0 ] || { echo "no .patch files in $here/patches" >&2; exit 2; }
+# A patch must never carry patch(1)/editor backup files: they apply cleanly, so the hunk checks below never notice,
+# but they drop stale full-file copies into the tree (the b12832 rebase leaked ~13k lines of them).
+junk=$(grep -HnE '^diff --git a/.* b/.*(\.orig|\.rej|~)$' "$here"/patches/*.patch)
+if [ -n "$junk" ]; then
+    echo "BACKUP FILES in the patch set - strip these sections and re-check:" >&2
+    echo "$junk" >&2
+    exit 1
+fi
 
 echo "patch set : $here ($patches patch files)"
 echo "llama.cpp : $SOURCE @ $ref (expecting $commit)"
@@ -59,9 +67,11 @@ if [ -d "$target/.git" ]; then
     git -C "$target" checkout -q -- . || exit 1     # idempotent: drop a previous apply
     git -C "$target" clean -qfd || exit 1            # untracked files a previous apply created; build/ is ignored
 else
-    [ -e "$target" ] && [ -z "$(ls -A "$target" 2>/dev/null)" ] || [ ! -e "$target" ] || {
-        echo "$target exists and is not an empty llama.cpp clone; use --force to remove it" >&2; exit 2; }
-    [ "$force" -eq 1 ] && { echo "removing existing $target"; rm -rf "$target"; }
+    if [ -e "$target" ] && [ -n "$(ls -A "$target" 2>/dev/null)" ]; then
+        [ "$force" -eq 1 ] || {
+            echo "$target exists and is not an empty llama.cpp clone; use --force to remove it" >&2; exit 2; }
+        echo "removing existing $target"; rm -rf "$target"
+    fi
     if [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then
         git init -q "$target" && git -C "$target" remote add origin "$SOURCE" &&
             git -C "$target" fetch --depth 1 origin "$ref" && git -C "$target" checkout -q FETCH_HEAD || exit 1
