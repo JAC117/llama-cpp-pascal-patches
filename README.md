@@ -51,8 +51,10 @@ All **81 patches** (`01` through `94`) were ported 1-commit-per-patch onto `16f0
 
 ### 2. Bug Fixes & Build Portability (`91` & `94`)
 
-- **CUDA Graph Use-After-Free Fix (`91-mmvq-f16-verify.patch`, `mmvq_f16_prepare`)**:
+- **CUDA Graph Capture & Buffer Lifecycle (`90-mmvq-p100-body.patch`, `91-mmvq-f16-verify.patch`)**:
   - Increments `ctx.mmvq_q8_1_epoch++` whenever `ctx.mmvq_f16_buf` is (re)allocated so `ggml_cuda_graph_update_required` invalidates any captured CUDA graph holding the freed pointer, and checks `ctx.mmvq_f16_buf != nullptr` on cache hits.
+  - Guards `cudaFree` / `cudaMalloc` against active CUDA stream capture (`cudaStreamIsCapturing`): `mmvq_f16_prepare` declines and falls back to the integer path, and `ggml_cuda_mul_mat_vec_q_p100` falls back to `ctx.pool(dev)`.
+  - Frees `mmvq_q8_1_ptr[i]` in `~ggml_backend_cuda_context()` to avoid VRAM leaks on context teardown, and caches `getenv("GGML_CUDA_MMVQ_P100_BODY")` in `ggml_cuda_mmvq_p100_body_enabled()`.
 - **Per-Context Activation Cache (`91-mmvq-f16-verify.patch`, `ggml_backend_cuda_context::mmvq_f16_*`)**:
   - Replaced the unsynchronized global `std::unordered_map<const ggml_backend_cuda_context *, mmvq_f16_cache>` with cache fields owned by `ggml_backend_cuda_context` and freed in its destructor. This removes the map's cross-thread rehash race and stale context-pointer reuse, and (unlike a per-device array) keeps two contexts on one GPU (target + draft, several server models) from freeing each other's buffer underneath a captured CUDA graph.
 - **`Q4_K` (16-Byte) & `IQ4_XS` (8-Byte) Alignment Guards (`91-mmvq-f16-verify.patch`, `mmvq_f16_gen_launch`)**:
@@ -67,7 +69,7 @@ All **81 patches** (`01` through `94`) were ported 1-commit-per-patch onto `16f0
   - Converted `g_k23_var` (`K23_VAR`) and `mmvq_f16_32_launch` `rpw`/`nwt` dispatch to `if constexpr`, eliminating ~600 dead kernel instantiations, and removed the unused `W_` variable that triggered NVCC warning `#550-D`.
 - **Windows MSVC & Multi-Arch (`60;86`) CUDA Build Fixes (`94-windows-msvc-build.patch`)**:
   - Replaced local `constexpr` variables inside generic lambdas with `using ... = decltype(...)` type aliases in `mmvq-f16.cu` and GCC-only `__attribute__((unused))` / `__attribute__((used))` with standard C++17 `[[maybe_unused]]` in `p60-mega-x.cu` for MSVC host compiler compatibility.
-  - Replaced `#if defined(__CUDA_ARCH_LIST__) && __CUDA_ARCH_LIST__ == 600` preprocessor guards in P100-only `mmvq-p100-body.cu` (which expanded to `600, 860` under `-DCMAKE_CUDA_ARCHITECTURES="60;86"`, breaking multi-arch compilation) with `#if 1`.
+  - Removed `#if defined(__CUDA_ARCH_LIST__) && __CUDA_ARCH_LIST__ == 600` preprocessor guards (and their dead `#else` branches) in P100-only `mmvq-p100-body.cu`, which expanded to `600, 860` under `-DCMAKE_CUDA_ARCHITECTURES="60;86"` and broke multi-arch compilation.
 
 ---
 

@@ -1,5 +1,5 @@
 diff --git a/ggml/src/ggml-cuda/common.cuh b/ggml/src/ggml-cuda/common.cuh
-index 2321c4096..25f0c5cc6 100644
+index 2321c40..25f0c5c 100644
 --- a/ggml/src/ggml-cuda/common.cuh
 +++ b/ggml/src/ggml-cuda/common.cuh
 @@ -1602,6 +1602,17 @@ struct ggml_backend_cuda_context {
@@ -21,7 +21,7 @@ index 2321c4096..25f0c5cc6 100644
          for (int i = 0; i < GGML_CUDA_MAX_DEVICES; ++i) {
              mmvq_q8_1_src1[i] = nullptr;
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index 76e251d87..b9c1a5416 100644
+index c49e897..1c45178 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
 @@ -38,6 +38,7 @@
@@ -43,7 +43,7 @@ index 76e251d87..b9c1a5416 100644
      if (copy_event != nullptr) {
          CUDA_CHECK(cudaEventDestroy(copy_event));
      }
-@@ -3372,6 +3377,7 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
+@@ -3377,6 +3382,7 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
      if (ggml_cuda_mmvq_p100_body_enabled()) {
          cuda_ctx->mmvq_q8_1_invalidate();
      }
@@ -53,10 +53,10 @@ index 76e251d87..b9c1a5416 100644
      bool                         should_launch_concurrent_events = false;
 diff --git a/ggml/src/ggml-cuda/mmvq-f16.cu b/ggml/src/ggml-cuda/mmvq-f16.cu
 new file mode 100644
-index 000000000..f4a7145bc
+index 0000000..bbedf63
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/mmvq-f16.cu
-@@ -0,0 +1,3107 @@
+@@ -0,0 +1,3119 @@
 +#include "mmvq-f16.cuh"
 +#include "unary.cuh"
 +#include "mmvq.cuh"
@@ -2901,7 +2901,7 @@ index 000000000..f4a7145bc
 +}
 +
 +static bool mmvq_f16_shape_ok(const ggml_tensor * src0, const ggml_tensor * src1, const ggml_tensor * dst, const int64_t ncols);
-+static void mmvq_f16_prepare(ggml_backend_cuda_context & ctx, const ggml_tensor * src1, int64_t ncols, int64_t K,
++static bool mmvq_f16_prepare(ggml_backend_cuda_context & ctx, const ggml_tensor * src1, int64_t ncols, int64_t K,
 +                             __half ** xs_ptr, float ** sc_ptr);
 +
 +bool ggml_cuda_mmvq_f16_gdn_gate(ggml_backend_cuda_context & ctx, const ggml_tensor * mm_a, const ggml_tensor * mm_b,
@@ -2928,7 +2928,9 @@ index 000000000..f4a7145bc
 +    }
 +    __half * xs_ptr;
 +    float  * sc_ptr;
-+    mmvq_f16_prepare(ctx, src1, ncols, K, &xs_ptr, &sc_ptr);
++    if (!mmvq_f16_prepare(ctx, src1, ncols, K, &xs_ptr, &sc_ptr)) {
++        return false;
++    }
 +    mmvq_f16_gate g;
 +    g.W2 = (const uint8_t *) mm_b->src[0]->data;
 +    g.Y2 = (float *) beta_out->data;
@@ -2978,7 +2980,9 @@ index 000000000..f4a7145bc
 +    }
 +    __half * xs_ptr;
 +    float  * sc_ptr;
-+    mmvq_f16_prepare(ctx, src1, ncols, K, &xs_ptr, &sc_ptr);
++    if (!mmvq_f16_prepare(ctx, src1, ncols, K, &xs_ptr, &sc_ptr)) {
++        return false;
++    }
 +    mmvq_f16_gate g;
 +    g.W2 = (const uint8_t *) wu->data;
 +    const uint8_t * W = (const uint8_t *) wg->data;
@@ -3038,7 +3042,7 @@ index 000000000..f4a7145bc
 +            (src1->nb[1] % 16) != 0 || ((uintptr_t) src1->data % 16) != 0 || ((uintptr_t) src0->data % 4) != 0);
 +}
 +
-+static void mmvq_f16_prepare(ggml_backend_cuda_context & ctx, const ggml_tensor * src1, const int64_t ncols, const int64_t K,
++static bool mmvq_f16_prepare(ggml_backend_cuda_context & ctx, const ggml_tensor * src1, const int64_t ncols, const int64_t K,
 +                             __half ** xs_out, float ** sc_out) {
 +    const int nw = (int) ((K + MMVQ_F16_WIN - 1)/MMVQ_F16_WIN);
 +    cudaStream_t stream = ctx.stream();
@@ -3049,6 +3053,11 @@ index 000000000..f4a7145bc
 +                     ctx.mmvq_f16_K == K && ctx.mmvq_f16_buf != nullptr;
 +    if (!hit) {
 +        if (ctx.mmvq_f16_cap < need) {
++            cudaStreamCaptureStatus cap_status = cudaStreamCaptureStatusNone;
++            if (cudaStreamIsCapturing(stream, &cap_status) == cudaSuccess && cap_status != cudaStreamCaptureStatusNone) {
++                // cudaFree/cudaMalloc are illegal during CUDA graph stream capture; fall back to the integer path.
++                return false;
++            }
 +            if (ctx.mmvq_f16_buf) {
 +                CUDA_CHECK(cudaFree(ctx.mmvq_f16_buf)); // synchronizes; only when the buffer grows
 +                ctx.mmvq_f16_buf = nullptr;
@@ -3069,6 +3078,7 @@ index 000000000..f4a7145bc
 +    }
 +    *xs_out = xs_ptr;
 +    *sc_out = sc_ptr;
++    return true;
 +}
 +
 +bool ggml_cuda_mmvq_f16_takes(const ggml_tensor * src0, const ggml_tensor * src1, const ggml_tensor * dst, const int64_t ncols) {
@@ -3088,7 +3098,9 @@ index 000000000..f4a7145bc
 +    cudaStream_t stream = ctx.stream();
 +    __half * xs_ptr;
 +    float  * sc_ptr;
-+    mmvq_f16_prepare(ctx, src1, ncols, K, &xs_ptr, &sc_ptr);
++    if (!mmvq_f16_prepare(ctx, src1, ncols, K, &xs_ptr, &sc_ptr)) {
++        return false;
++    }
 +    const int64_t sy = dst->nb[1]/sizeof(float);
 +    const uint8_t * W = (const uint8_t *) src0->data;
 +    float * Y = (float *) dst->data;
@@ -3166,7 +3178,7 @@ index 000000000..f4a7145bc
 +}
 diff --git a/ggml/src/ggml-cuda/mmvq-f16.cuh b/ggml/src/ggml-cuda/mmvq-f16.cuh
 new file mode 100644
-index 000000000..02ce15018
+index 0000000..02ce150
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/mmvq-f16.cuh
 @@ -0,0 +1,30 @@
@@ -3201,7 +3213,7 @@ index 000000000..02ce15018
 +// Forget the cached fp16 activation (called at the start of every graph compute, like the q8_1 cache).
 +void ggml_cuda_mmvq_f16_invalidate(ggml_backend_cuda_context & ctx);
 diff --git a/ggml/src/ggml-cuda/mmvq-p100-body.cu b/ggml/src/ggml-cuda/mmvq-p100-body.cu
-index 5daac5a46..8964f7221 100644
+index a91fb5e..e1c5fac 100644
 --- a/ggml/src/ggml-cuda/mmvq-p100-body.cu
 +++ b/ggml/src/ggml-cuda/mmvq-p100-body.cu
 @@ -1,5 +1,6 @@
@@ -3211,7 +3223,7 @@ index 5daac5a46..8964f7221 100644
  #include "quantize.cuh"
  #include "unary.cuh"
  #include "vecdotq.cuh"
-@@ -2149,7 +2150,10 @@ void ggml_cuda_mul_mat_vec_q_p100(
+@@ -2155,7 +2156,10 @@ void ggml_cuda_mul_mat_vec_q_p100(
      const int64_t ne11a = ids ? ne11 : ggml_cuda_active_cols(ne11);
      const int64_t ne1a  = ids ? ne1  : (ne11a < ne11 ? ne11a : ne1);
  
