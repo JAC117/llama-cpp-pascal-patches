@@ -63,8 +63,7 @@ echo "target    : $target"
 if [ -d "$target/.git" ]; then
     echo "fetching existing clone"
     git -C "$target" fetch --depth 1 origin "$ref" || git -C "$target" fetch origin "$ref" || exit 1
-    git -C "$target" checkout -q FETCH_HEAD || exit 1
-    git -C "$target" checkout -q -- . || exit 1     # idempotent: drop a previous apply
+    git -C "$target" checkout -q -f FETCH_HEAD || exit 1  # -f: idempotent, drops a previous apply
     git -C "$target" clean -qfd || exit 1            # untracked files a previous apply created; build/ is ignored
 else
     if [ -e "$target" ] && [ -n "$(ls -A "$target" 2>/dev/null)" ]; then
