@@ -21,7 +21,7 @@ index 2321c40..25f0c5c 100644
          for (int i = 0; i < GGML_CUDA_MAX_DEVICES; ++i) {
              mmvq_q8_1_src1[i] = nullptr;
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index c49e897..1c45178 100644
+index f86c1e6..b880929 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
 @@ -38,6 +38,7 @@
@@ -44,7 +44,7 @@ index c49e897..1c45178 100644
          CUDA_CHECK(cudaEventDestroy(copy_event));
      }
 @@ -3377,6 +3382,7 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
-     if (ggml_cuda_mmvq_p100_body_enabled()) {
+     if (ggml_cuda_mmvq_p100_body_enabled(ggml_cuda_info().devices[cuda_ctx->device].cc)) {
          cuda_ctx->mmvq_q8_1_invalidate();
      }
 +    ggml_cuda_mmvq_f16_invalidate(*cuda_ctx);
@@ -3213,7 +3213,7 @@ index 0000000..02ce150
 +// Forget the cached fp16 activation (called at the start of every graph compute, like the q8_1 cache).
 +void ggml_cuda_mmvq_f16_invalidate(ggml_backend_cuda_context & ctx);
 diff --git a/ggml/src/ggml-cuda/mmvq-p100-body.cu b/ggml/src/ggml-cuda/mmvq-p100-body.cu
-index a91fb5e..e1c5fac 100644
+index 7e93811..c896ace 100644
 --- a/ggml/src/ggml-cuda/mmvq-p100-body.cu
 +++ b/ggml/src/ggml-cuda/mmvq-p100-body.cu
 @@ -1,5 +1,6 @@

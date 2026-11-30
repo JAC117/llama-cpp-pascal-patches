@@ -55,7 +55,7 @@ index 18d98f1..2321c40 100644
          if (streams[device][stream] == nullptr) {
              ggml_cuda_set_device(device);
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index 3201804..c49e897 100644
+index 3201804..f86c1e6 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
 @@ -37,6 +37,7 @@
@@ -92,7 +92,7 @@ index 3201804..c49e897 100644
  
 +    // Patch 90: checked before the uid fast path; the adopted q8_1 buffer can move without any
 +    // node property changing, and a captured graph would replay against the freed pointer.
-+    if (ggml_cuda_mmvq_p100_body_enabled() && graph->mmvq_q8_1_epoch != cuda_ctx->mmvq_q8_1_epoch) {
++    if (ggml_cuda_mmvq_p100_body_enabled(ggml_cuda_info().devices[cuda_ctx->device].cc) && graph->mmvq_q8_1_epoch != cuda_ctx->mmvq_q8_1_epoch) {
 +        graph->mmvq_q8_1_epoch = cuda_ctx->mmvq_q8_1_epoch;
 +        return true;
 +    }
@@ -104,7 +104,7 @@ index 3201804..c49e897 100644
      // is unsafe.  The record is cleared per graph computation.
      const bool                   allow_defer = stream_ctx.concurrent_events.empty();
      cuda_ctx->gdn_gather_reset_graph();
-+    if (ggml_cuda_mmvq_p100_body_enabled()) {
++    if (ggml_cuda_mmvq_p100_body_enabled(ggml_cuda_info().devices[cuda_ctx->device].cc)) {
 +        cuda_ctx->mmvq_q8_1_invalidate();
 +    }
      bool                         is_concurrent_event_active = false;
@@ -125,7 +125,7 @@ index 8a91e19..1b395a7 100644
      struct node_properties {
 diff --git a/ggml/src/ggml-cuda/mmvq-p100-body.cu b/ggml/src/ggml-cuda/mmvq-p100-body.cu
 new file mode 100644
-index 0000000..a91fb5e
+index 0000000..7e93811
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/mmvq-p100-body.cu
 @@ -0,0 +1,2372 @@
@@ -143,16 +143,16 @@ index 0000000..a91fb5e
 +int ggml_cuda_active_tokens_full = 0;
 +
 +// Patch 90 runtime kill switch: default ON on Pascal; other architectures keep upstream dispatch.
-+bool ggml_cuda_mmvq_p100_body_enabled() {
++bool ggml_cuda_mmvq_p100_body_enabled(int cc) {
 +    static const bool enabled = [] {
 +        const char * e = getenv("GGML_CUDA_MMVQ_P100_BODY");
 +        return e == nullptr || atoi(e) != 0;
 +    }();
-+    if (!enabled) {
-+        return false;
-+    }
-+    const int cc = ggml_cuda_info().devices[ggml_cuda_get_device()].cc;
-+    return cc == GGML_CUDA_CC_PASCAL;
++    return enabled && cc == GGML_CUDA_CC_PASCAL;
++}
++
++bool ggml_cuda_mmvq_p100_body_enabled() {
++    return ggml_cuda_mmvq_p100_body_enabled(ggml_cuda_info().devices[ggml_cuda_get_device()].cc);
 +}
 +
 +#include <cstdint>
@@ -2503,13 +2503,14 @@ index 0000000..a91fb5e
 +}
 diff --git a/ggml/src/ggml-cuda/mmvq-p100-body.cuh b/ggml/src/ggml-cuda/mmvq-p100-body.cuh
 new file mode 100644
-index 0000000..28ea04c
+index 0000000..b9ed2b0
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/mmvq-p100-body.cuh
-@@ -0,0 +1,16 @@
+@@ -0,0 +1,17 @@
 +#pragma once
 +#include "common.cuh"
 +
++bool ggml_cuda_mmvq_p100_body_enabled(int cc);
 +bool ggml_cuda_mmvq_p100_body_enabled();
 +
 +bool ggml_cuda_should_use_mmvq_p100(enum ggml_type type, int cc, int64_t ne11);
@@ -2524,7 +2525,7 @@ index 0000000..28ea04c
 +    const char * src1_ddq_i, float * dst_dd_i, const int64_t row_low, const int64_t row_high, const int64_t src1_ncols,
 +    const int64_t src1_padded_row_size, cudaStream_t stream);
 diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
-index b72e3f1..d0396d9 100644
+index b72e3f1..90404a4 100644
 --- a/ggml/src/ggml-cuda/mmvq.cu
 +++ b/ggml/src/ggml-cuda/mmvq.cu
 @@ -1,4 +1,5 @@
@@ -2537,7 +2538,7 @@ index b72e3f1..d0396d9 100644
  }
  
  bool ggml_cuda_should_use_mmvq(enum ggml_type type, int cc, int64_t ne11) {
-+    if (ggml_cuda_mmvq_p100_body_enabled()) {
++    if (ggml_cuda_mmvq_p100_body_enabled(cc)) {
 +        return ggml_cuda_should_use_mmvq_p100(type, cc, ne11);
 +    }
      if (!ggml_is_quantized(type)) {
@@ -2547,7 +2548,7 @@ index b72e3f1..d0396d9 100644
      GGML_ASSERT(        dst->type  == GGML_TYPE_F32);
      GGML_ASSERT(!ids || ids->type  == GGML_TYPE_I32); // Optional, used for batched GGML_MUL_MAT_ID.
  
-+    if (ggml_cuda_mmvq_p100_body_enabled()) {
++    if (ggml_cuda_mmvq_p100_body_enabled(ggml_cuda_info().devices[ctx.device].cc)) {
 +        ggml_cuda_mul_mat_vec_q_p100(ctx, src0, src1, ids, dst, fusion);
 +        return;
 +    }
