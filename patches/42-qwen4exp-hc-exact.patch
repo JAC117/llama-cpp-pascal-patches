@@ -22,7 +22,7 @@ index cee6a7dc4..b06bf4bab 100644
      ms.add_kv_from_model();
      ms.add_tensors_from_model();
 diff --git a/src/models/models.h b/src/models/models.h
-index 85b97dda0..f433efd3d 100644
+index 128722e69..0cce18b61 100644
 --- a/src/models/models.h
 +++ b/src/models/models.h
 @@ -7,6 +7,8 @@
@@ -58,7 +58,7 @@ index 85b97dda0..f433efd3d 100644
                llm_graph_input_attn_kv * inp_attn,
    const llama_memory_hybrid_idx_context * mctx_hyb,
 diff --git a/src/models/qwen4exp.cpp b/src/models/qwen4exp.cpp
-index f77e6f509..b9a46ed58 100644
+index 6f672e9e2..e762f461a 100644
 --- a/src/models/qwen4exp.cpp
 +++ b/src/models/qwen4exp.cpp
 @@ -347,6 +347,78 @@ static ggml_tensor * hc_stream_mean(ggml_context * ctx, ggml_tensor * x) {

@@ -1,5 +1,5 @@
 diff --git a/ggml/src/ggml-cuda/p60-fa.cu b/ggml/src/ggml-cuda/p60-fa.cu
-index 2ed32b31b..b6c85f938 100644
+index d77c19046..059919b0b 100644
 --- a/ggml/src/ggml-cuda/p60-fa.cu
 +++ b/ggml/src/ggml-cuda/p60-fa.cu
 @@ -188,6 +188,184 @@ __global__ void __launch_bounds__(D) fa_combine(const float * part, const float2
@@ -187,7 +187,7 @@ index 2ed32b31b..b6c85f938 100644
  // KV ranges of whole tiles: about one block per SM in total
  static int fa_splits(int nsm, int nkvh, int L, int & chunk) {
      const int ntile = (L + TILE - 1) / TILE;
-@@ -223,7 +401,8 @@ bool ggml_cuda_p60_flash_attn_t(ggml_backend_cuda_context & ctx, ggml_tensor * d
+@@ -226,7 +404,8 @@ bool ggml_cuda_p60_flash_attn_t(ggml_backend_cuda_context & ctx, ggml_tensor * d
      memcpy(&max_bias, (const float *) dst->op_params + 1, sizeof(float));
      memcpy(&softcap,  (const float *) dst->op_params + 2, sizeof(float));
      const int64_t T = Q->ne[1];
@@ -197,7 +197,7 @@ index 2ed32b31b..b6c85f938 100644
              Q->type != GGML_TYPE_F32 || K->type != GGML_TYPE_F16 || V->type != GGML_TYPE_F16 || mask->type != GGML_TYPE_F16 ||
              dst->type != GGML_TYPE_F32 || Q->ne[2] != G * K->ne[2] || V->ne[2] != K->ne[2] || V->ne[1] != K->ne[1] ||
              Q->ne[3] != 1 || K->ne[3] != 1 || V->ne[3] != 1 || mask->ne[2] != 1 || mask->ne[3] != 1 || mask->ne[0] < K->ne[1] ||
-@@ -236,6 +415,21 @@ bool ggml_cuda_p60_flash_attn_t(ggml_backend_cuda_context & ctx, ggml_tensor * d
+@@ -239,6 +418,21 @@ bool ggml_cuda_p60_flash_attn_t(ggml_backend_cuda_context & ctx, ggml_tensor * d
      }
      const int nkvh = (int) K->ne[2];
      const int L    = (int) K->ne[1];

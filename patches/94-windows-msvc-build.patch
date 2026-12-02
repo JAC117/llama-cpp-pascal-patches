@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/mmvq-f16.cu b/ggml/src/ggml-cuda/mmvq-f16.cu
-index bf47650..962942d 100644
+index bbedf63..56f8572 100644
 --- a/ggml/src/ggml-cuda/mmvq-f16.cu
 +++ b/ggml/src/ggml-cuda/mmvq-f16.cu
-@@ -1416,23 +1416,23 @@ static void mmvq_f16_32_launch(const bool q8, const uint8_t * W, const uint8_t *
+@@ -1432,23 +1432,23 @@ static void mmvq_f16_32_launch(const bool q8, const uint8_t * W, const uint8_t *
      for (int64_t c0 = 0; c0 < ncols; c0 += n0) {
          const int64_t n = std::min(n0, ncols - c0);
          auto go = [&](auto q8t, auto ncc) {
@@ -25,14 +25,14 @@ index bf47650..962942d 100644
                  }
              };
              constexpr int cfg = 0;
--            int rpw = cfg ? cfg/10 : K32_RPW(Q8, NC); if (glu && rpw > 4) { rpw = 4; }
--            const int nwt = cfg ? cfg%10 : K32_NWT(Q8, NC);
-+            int rpw = cfg ? cfg/10 : K32_RPW(Q8T::value, NCT::value); if (glu && rpw > 4) { rpw = 4; }
-+            const int nwt = cfg ? cfg%10 : K32_NWT(Q8T::value, NCT::value);
+-            constexpr int rpw_raw = cfg ? cfg/10 : K32_RPW(Q8, NC);
+-            constexpr int nwt = cfg ? cfg%10 : K32_NWT(Q8, NC);
++            constexpr int rpw_raw = cfg ? cfg/10 : K32_RPW(Q8T::value, NCT::value);
++            constexpr int nwt = cfg ? cfg%10 : K32_NWT(Q8T::value, NCT::value);
              using I1 = std::integral_constant<int, 1>; using I2 = std::integral_constant<int, 2>;
              using I4 = std::integral_constant<int, 4>; using I8 = std::integral_constant<int, 8>;
-             if (rpw == 2) { if (nwt == 1) run(I2{}, I1{}); else if (nwt == 2) run(I2{}, I2{}); else run(I2{}, I4{}); }
-@@ -1715,12 +1715,12 @@ static void mmvq_f16_s32_launch(const uint8_t * W, const uint8_t * W2, const int
+             if constexpr (rpw_raw == 2) {
+@@ -1739,12 +1739,12 @@ static void mmvq_f16_s32_launch(const uint8_t * W, const uint8_t * W2, const int
      const int nw = (int) ((K + MMVQ_F16_WIN - 1)/MMVQ_F16_WIN);
      mmvq_f16_columns(ncols, [&](const int64_t c0, const int64_t n) {
          mmvq_s32_nc(n, [&](auto ncc) {
@@ -47,7 +47,7 @@ index bf47650..962942d 100644
                      W, W2, row_bytes, xs + c0*K, sc + c0*nw, Y + c0*sy, sy, (int) rows, (int) K);
              };
              if (glu) {
-@@ -2787,17 +2787,17 @@ static void mmvq_f16_gen_launch(const ggml_type type, const uint8_t * W, const u
+@@ -2813,17 +2813,17 @@ static void mmvq_f16_gen_launch(const ggml_type type, const uint8_t * W, const u
          return;
      }
      mmvq_f16_gen_dispatch(type, [&](auto tt) {
@@ -68,7 +68,7 @@ index bf47650..962942d 100644
                      W, nullptr, row_bytes, xs + c0*K, sc + c0*nw, Y + c0*sy, sy, (int) rows, (int) K);
              }
          });
-@@ -3032,15 +3032,15 @@ bool ggml_cuda_mmvq_f16_try(ggml_backend_cuda_context & ctx, const ggml_tensor *
+@@ -3059,15 +3059,15 @@ bool ggml_cuda_mmvq_f16_try(ggml_backend_cuda_context & ctx, const ggml_tensor *
      // warps of a block split K over one row, so there are enough blocks and warps to cover the GPU
      int64_t c0 = 0, nc = ncols; // the column range of the current launch
      auto launch = [&](auto rpw, auto nwt, auto ks, auto minb) {
@@ -91,6 +91,180 @@ index bf47650..962942d 100644
          });
      };
      using I = std::integral_constant<int, 1>;
+diff --git a/ggml/src/ggml-cuda/mmvq-p100-body.cu b/ggml/src/ggml-cuda/mmvq-p100-body.cu
+index 8f6e8c8..4b555c9 100644
+--- a/ggml/src/ggml-cuda/mmvq-p100-body.cu
++++ b/ggml/src/ggml-cuda/mmvq-p100-body.cu
+@@ -68,59 +68,21 @@ static constexpr __device__ vec_dot_q_cuda_t get_vec_dot_q_cuda(ggml_type type)
+         case GGML_TYPE_Q1_0:    return vec_dot_q1_0_q8_1;
+         case GGML_TYPE_Q2_0:    return vec_dot_q2_0_q8_1;
+         // P100: one lane per block (vdr = qi), aligned loads + funnel shift (vecdotq-p100.cuh)
+-#if defined(__CUDA_ARCH_LIST__) && __CUDA_ARCH_LIST__ == 600
+         case GGML_TYPE_Q4_0:    return vec_dot_q4_0_q8_1_p100;
+-#else
+-        case GGML_TYPE_Q4_0:    return vec_dot_q4_0_q8_1;
+-#endif
+-        // P100: one lane per block (vdr = qi), aligned loads + funnel shift (vecdotq-p100.cuh)
+-#if defined(__CUDA_ARCH_LIST__) && __CUDA_ARCH_LIST__ == 600
+         case GGML_TYPE_Q4_1:    return vec_dot_q4_1_q8_1_p100;
+-#else
+-        case GGML_TYPE_Q4_1:    return vec_dot_q4_1_q8_1;
+-#endif
+-        // P100: one lane per block (vdr = qi), aligned loads + funnel shift (vecdotq-p100.cuh)
+-#if defined(__CUDA_ARCH_LIST__) && __CUDA_ARCH_LIST__ == 600
+         case GGML_TYPE_Q5_0:    return vec_dot_q5_0_q8_1_p100;
+-#else
+-        case GGML_TYPE_Q5_0:    return vec_dot_q5_0_q8_1;
+-#endif
+-        // P100: one lane per block (vdr = qi), aligned loads + funnel shift (vecdotq-p100.cuh)
+-#if defined(__CUDA_ARCH_LIST__) && __CUDA_ARCH_LIST__ == 600
+         case GGML_TYPE_Q5_1:    return vec_dot_q5_1_q8_1_p100;
+-#else
+-        case GGML_TYPE_Q5_1:    return vec_dot_q5_1_q8_1;
+-#endif
+-        // P100: one lane per block (vdr = qi), aligned loads + funnel shift (vecdotq-p100.cuh)
+-#if defined(__CUDA_ARCH_LIST__) && __CUDA_ARCH_LIST__ == 600
+         case GGML_TYPE_Q8_0:    return vec_dot_q8_0_q8_1_p100;
+-#else
+-        case GGML_TYPE_Q8_0:    return vec_dot_q8_0_q8_1;
+-#endif
+         case GGML_TYPE_MXFP4:   return vec_dot_mxfp4_q8_1;
+         case GGML_TYPE_NVFP4:   return vec_dot_nvfp4_q8_1;
+         // P100: weight halves fed straight to the XMADs, min/bias folded in, vdr 4 (vecdotq-p100.cuh)
+-#if defined(__CUDA_ARCH_LIST__) && __CUDA_ARCH_LIST__ == 600 // sm_60-only build (GGML_CUDA_MMVQ_PASCAL is defined below)
+         case GGML_TYPE_Q2_K:    return vec_dot_q2_K_q8_1_p100;
+         case GGML_TYPE_Q3_K:    return vec_dot_q3_K_q8_1_p100;
+-#else
+-        case GGML_TYPE_Q2_K:    return vec_dot_q2_K_q8_1;
+-        case GGML_TYPE_Q3_K:    return vec_dot_q3_K_q8_1;
+-#endif
+         // P100: quant halves fed straight to the XMADs, vdr 4, exact integer sums (vecdotq-p100.cuh)
+-#if defined(__CUDA_ARCH_LIST__) && __CUDA_ARCH_LIST__ == 600
+         case GGML_TYPE_Q4_K:    return vec_dot_q4_K_q8_1_p100;
+         case GGML_TYPE_Q5_K:    return vec_dot_q5_K_q8_1_p100;
+-#else
+-        case GGML_TYPE_Q4_K:    return vec_dot_q4_K_q8_1;
+-        case GGML_TYPE_Q5_K:    return vec_dot_q5_K_q8_1;
+-#endif
+         // P100: rewritten q6_K dot
+-#if defined(__CUDA_ARCH_LIST__) && __CUDA_ARCH_LIST__ == 600
+         case GGML_TYPE_Q6_K:    return vec_dot_q6_K_q8_1_p100;
+-#else
+-        case GGML_TYPE_Q6_K:    return vec_dot_q6_K_q8_1;
+-#endif
+         case GGML_TYPE_IQ2_XXS: return vec_dot_iq2_xxs_q8_1;
+         case GGML_TYPE_IQ2_XS:  return vec_dot_iq2_xs_q8_1;
+         case GGML_TYPE_IQ2_S:   return vec_dot_iq2_s_q8_1;
+@@ -128,17 +90,9 @@ static constexpr __device__ vec_dot_q_cuda_t get_vec_dot_q_cuda(ggml_type type)
+         case GGML_TYPE_IQ1_S:   return vec_dot_iq1_s_q8_1;
+         case GGML_TYPE_IQ1_M:   return vec_dot_iq1_m_q8_1;
+         // P100: one lane per block (vdr = qi), aligned loads + funnel shift (vecdotq-p100.cuh)
+-#if defined(__CUDA_ARCH_LIST__) && __CUDA_ARCH_LIST__ == 600
+         case GGML_TYPE_IQ4_NL:  return vec_dot_iq4_nl_q8_1_p100;
+-#else
+-        case GGML_TYPE_IQ4_NL:  return vec_dot_iq4_nl_q8_1;
+-#endif
+         // P100: halves fed straight to the XMADs, fewer table PRMTs (vecdotq-p100.cuh)
+-#if defined(__CUDA_ARCH_LIST__) && __CUDA_ARCH_LIST__ == 600
+         case GGML_TYPE_IQ4_XS:  return vec_dot_iq4_xs_q8_1_p100;
+-#else
+-        case GGML_TYPE_IQ4_XS:  return vec_dot_iq4_xs_q8_1;
+-#endif
+         case GGML_TYPE_IQ3_S:   return vec_dot_iq3_s_q8_1;
+         default:                return nullptr;
+     }
+@@ -149,74 +103,28 @@ static constexpr __host__ __device__ int get_vdr_mmvq(ggml_type type) {
+         case GGML_TYPE_Q1_0:    return VDR_Q1_0_Q8_1_MMVQ;
+         case GGML_TYPE_Q2_0:    return VDR_Q2_0_Q8_1_MMVQ;
+         // P100: one lane per block (vdr = qi), aligned loads + funnel shift (vecdotq-p100.cuh)
+-#if defined(__CUDA_ARCH_LIST__) && __CUDA_ARCH_LIST__ == 600
+         case GGML_TYPE_Q4_0:    return VDR_Q4_0_Q8_1_MMVQ_P100;
+-#else
+-        case GGML_TYPE_Q4_0:    return VDR_Q4_0_Q8_1_MMVQ;
+-#endif
+-        // P100: one lane per block (vdr = qi), aligned loads + funnel shift (vecdotq-p100.cuh)
+-#if defined(__CUDA_ARCH_LIST__) && __CUDA_ARCH_LIST__ == 600
+         case GGML_TYPE_Q4_1:    return VDR_Q4_1_Q8_1_MMVQ_P100;
+-#else
+-        case GGML_TYPE_Q4_1:    return VDR_Q4_1_Q8_1_MMVQ;
+-#endif
+-        // P100: one lane per block (vdr = qi), aligned loads + funnel shift (vecdotq-p100.cuh)
+-#if defined(__CUDA_ARCH_LIST__) && __CUDA_ARCH_LIST__ == 600
+         case GGML_TYPE_Q5_0:    return VDR_Q5_0_Q8_1_MMVQ_P100;
+-#else
+-        case GGML_TYPE_Q5_0:    return VDR_Q5_0_Q8_1_MMVQ;
+-#endif
+-        // P100: one lane per block (vdr = qi), aligned loads + funnel shift (vecdotq-p100.cuh)
+-#if defined(__CUDA_ARCH_LIST__) && __CUDA_ARCH_LIST__ == 600
+         case GGML_TYPE_Q5_1:    return VDR_Q5_1_Q8_1_MMVQ_P100;
+-#else
+-        case GGML_TYPE_Q5_1:    return VDR_Q5_1_Q8_1_MMVQ;
+-#endif
+-        // P100: one lane per block (vdr = qi), aligned loads + funnel shift (vecdotq-p100.cuh)
+-#if defined(__CUDA_ARCH_LIST__) && __CUDA_ARCH_LIST__ == 600
+         case GGML_TYPE_Q8_0:    return VDR_Q8_0_Q8_1_MMVQ_P100;
+-#else
+-        case GGML_TYPE_Q8_0:    return VDR_Q8_0_Q8_1_MMVQ;
+-#endif
+         case GGML_TYPE_MXFP4:   return VDR_MXFP4_Q8_1_MMVQ;
+         case GGML_TYPE_NVFP4:   return VDR_NVFP4_Q8_1_MMVQ;
+-#if defined(__CUDA_ARCH_LIST__) && __CUDA_ARCH_LIST__ == 600 // sm_60-only build (GGML_CUDA_MMVQ_PASCAL is defined below)
+         case GGML_TYPE_Q2_K:    return VDR_Q2_K_Q8_1_MMVQ_P100;
+         case GGML_TYPE_Q3_K:    return VDR_Q3_K_Q8_1_MMVQ_P100;
+-#else
+-        case GGML_TYPE_Q2_K:    return VDR_Q2_K_Q8_1_MMVQ;
+-        case GGML_TYPE_Q3_K:    return VDR_Q3_K_Q8_1_MMVQ;
+-#endif
+-#if defined(__CUDA_ARCH_LIST__) && __CUDA_ARCH_LIST__ == 600
+         case GGML_TYPE_Q4_K:    return VDR_Q4_K_Q8_1_MMVQ_P100;
+         case GGML_TYPE_Q5_K:    return VDR_Q5_K_Q8_1_MMVQ_P100;
+-#else
+-        case GGML_TYPE_Q4_K:    return VDR_Q4_K_Q8_1_MMVQ;
+-        case GGML_TYPE_Q5_K:    return VDR_Q5_K_Q8_1_MMVQ;
+-#endif
+         // P100: the rewritten q6_K dot runs at vdr = 4
+-#if defined(__CUDA_ARCH_LIST__) && __CUDA_ARCH_LIST__ == 600
+         case GGML_TYPE_Q6_K:    return VDR_Q6_K_Q8_1_MMVQ_P100;
+-#else
+-        case GGML_TYPE_Q6_K:    return VDR_Q6_K_Q8_1_MMVQ;
+-#endif
+         case GGML_TYPE_IQ2_XXS: return VDR_IQ2_XXS_Q8_1_MMVQ;
+         case GGML_TYPE_IQ2_XS:  return VDR_IQ2_XS_Q8_1_MMVQ;
+         case GGML_TYPE_IQ2_S:   return VDR_IQ2_S_Q8_1_MMVQ;
+         case GGML_TYPE_IQ3_XXS: return VDR_IQ3_XXS_Q8_1_MMVQ;
+         case GGML_TYPE_IQ3_S:   return VDR_IQ3_S_Q8_1_MMVQ;
+         // P100: one lane per block (vdr = qi), aligned loads + funnel shift (vecdotq-p100.cuh)
+-#if defined(__CUDA_ARCH_LIST__) && __CUDA_ARCH_LIST__ == 600
+         case GGML_TYPE_IQ4_NL:  return VDR_IQ4_NL_Q8_1_MMVQ_P100;
+-#else
+-        case GGML_TYPE_IQ4_NL:  return VDR_IQ4_NL_Q8_1_MMVQ;
+-#endif
+         // P100: halves fed straight to the XMADs, fewer table PRMTs (vecdotq-p100.cuh)
+-#if defined(__CUDA_ARCH_LIST__) && __CUDA_ARCH_LIST__ == 600
+         case GGML_TYPE_IQ4_XS:  return VDR_IQ4_XS_Q8_1_MMVQ_P100;
+-#else
+-        case GGML_TYPE_IQ4_XS:  return VDR_IQ4_XS_Q8_1_MMVQ;
+-#endif
+         default:                return 1;
+     }
+ }
+@@ -261,7 +169,7 @@ static constexpr __host__ __device__ int get_block_byte_size(ggml_type type) {
+ //
+ // These supersede the older -DP100_NWARPS/-DP100_ROWS build flags, which are no longer read --
+ // carrying the tuning in the source means a plain build cannot silently miss it.
+-#if defined(__CUDA_ARCH_LIST__) && __CUDA_ARCH_LIST__ == 600
++// P100-only translation unit (dispatched only when cc == GGML_CUDA_CC_PASCAL).
+ #define GGML_CUDA_MMVQ_PASCAL 1
+ // output rows per block for q4_K/q5_K at one column (see calc_rows_per_block)
+ #define P100_KQ45_ROWS 4
+@@ -272,7 +180,6 @@ static constexpr __host__ __device__ int get_block_byte_size(ggml_type type) {
+ // so its total traffic scales as 1/rows
+ #define P100_MMVQ_ROWS_N   16
+ // whether the multi-column path also stages the activation (it costs shared memory that rows want)
+-#endif
+ 
+ #ifdef GGML_CUDA_MMVQ_PASCAL
+ // single-column geometry for the 32-value types (one lane per block, see vecdotq-p100.cuh).
 diff --git a/ggml/src/ggml-cuda/p60-mega-x.cu b/ggml/src/ggml-cuda/p60-mega-x.cu
 index 90f7e6f..82cb810 100644
 --- a/ggml/src/ggml-cuda/p60-mega-x.cu

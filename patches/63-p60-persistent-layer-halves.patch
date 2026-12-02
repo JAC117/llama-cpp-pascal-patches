@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/common.cuh b/ggml/src/ggml-cuda/common.cuh
-index a1422f44b..8815f517d 100644
+index 1fd163cea..eab61cc1c 100644
 --- a/ggml/src/ggml-cuda/common.cuh
 +++ b/ggml/src/ggml-cuda/common.cuh
-@@ -1469,7 +1469,6 @@ struct ggml_backend_cuda_context {
+@@ -1475,7 +1475,6 @@ struct ggml_backend_cuda_context {
          int64_t             nrows  = 0;
          int64_t             s[2]   = { 0, 0 }; // row stride, K
      };
@@ -10,7 +10,7 @@ index a1422f44b..8815f517d 100644
      // gated_delta_net input states whose GET_ROWS gather was skipped: the gdn reads cache row ids[seq] directly
      struct p60_gdn_state_src {
          const ggml_tensor * gdn  = nullptr;
-@@ -1499,7 +1498,10 @@ struct ggml_backend_cuda_context {
+@@ -1505,7 +1504,10 @@ struct ggml_backend_cuda_context {
      p60_gdn_state_src p60_gdn_state[p60_gdn_state_n];
      int               p60_gdn_state_count = 0;
  
@@ -22,7 +22,7 @@ index a1422f44b..8815f517d 100644
      static constexpr int p60_x_cache_n = 4;
      p60_x_cache_entry p60_x_cache[p60_x_cache_n];
      int               p60_x_cache_next = 0;
-@@ -1517,7 +1519,6 @@ struct ggml_backend_cuda_context {
+@@ -1523,7 +1525,6 @@ struct ggml_backend_cuda_context {
              e.stream = nullptr;
              e.nrows  = 0;
          }
@@ -30,31 +30,19 @@ index a1422f44b..8815f517d 100644
  
          p60_gdn_state_count = 0;
          p60_conv_state      = {};
-diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index 2eb7ed98c..e35c8b914 100644
---- a/ggml/src/ggml-cuda/ggml-cuda.cu
-+++ b/ggml/src/ggml-cuda/ggml-cuda.cu
-@@ -37,6 +37,7 @@
- #include "ggml-cuda/mmvf.cuh"
- #include "ggml-cuda/mmvq.cuh"
- #include "ggml-cuda/mmvq-p60.cuh"
-+#include "ggml-cuda/p60-mega.cuh"
- #include "ggml-cuda/moe-weighted-reduction.cuh"
- #include "ggml-cuda/norm.cuh"
- #include "ggml-cuda/opt-step-adamw.cuh"
-@@ -994,6 +995,11 @@ ggml_backend_cuda_context::~ggml_backend_cuda_context() {
- 
-     q8_1_cache_free();
- 
-+    if (p60_mega_bar != nullptr) {
-+        ggml_cuda_set_device(device);
-+        CUDA_CHECK(cudaFree(p60_mega_bar));
-+    }
-+
-     if (copy_event != nullptr) {
-         CUDA_CHECK(cudaEventDestroy(copy_event));
-     }
-@@ -4856,6 +4862,336 @@ static bool ggml_cuda_p60_conv_state_plan(ggml_backend_cuda_context * ctx, const
+diff --git a/ggml/src/ggml-cuda/fusion.cu b/ggml/src/ggml-cuda/fusion.cu
+index 09d9fd3c2..5181b77bc 100644
+--- a/ggml/src/ggml-cuda/fusion.cu
++++ b/ggml/src/ggml-cuda/fusion.cu
+@@ -12,6 +12,7 @@
+ #include "mmvf.cuh"
+ #include "mmvq.cuh"
+ #include "mmvq-p60.cuh"
++#include "p60-mega.cuh"
+ #include "moe-weighted-reduction.cuh"
+ #include "norm.cuh"
+ #include "rope.cuh"
+@@ -2204,6 +2205,336 @@ static bool ggml_cuda_p60_conv_state_plan(ggml_backend_cuda_context * ctx, const
      return false;
  }
  
@@ -391,9 +379,9 @@ index 2eb7ed98c..e35c8b914 100644
  static int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgraph, int i) {
  
  // The same conditions upstream's {RMS_NORM, MUL} fusion checks inside ggml_cuda_can_fuse,
-@@ -4984,8 +5320,21 @@ static int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph
- 
-     ggml_tensor * node = cgraph->nodes[i];
+@@ -2331,8 +2662,21 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
+     // a scaled matmul only takes part in the gate/up/GLU fusion, which passes its weight scale on
+     const bool scaled_mm = (node->op == GGML_OP_MUL_MAT || node->op == GGML_OP_MUL_MAT_ID) && ggml_get_src_scale(node, 0);
  
 -<<<<<<< HEAD
 -=======
@@ -415,7 +403,7 @@ index 2eb7ed98c..e35c8b914 100644
      // conv-state shuffle folded into the ssm_conv (see ggml_cuda_p60_conv_state_plan): skip the gather, the concat and the
      // update copies, run the conv with all of it
      {
-@@ -5021,8 +5370,16 @@ static int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph
+@@ -2368,8 +2712,16 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
          }
      }
  
@@ -434,6 +422,41 @@ index 2eb7ed98c..e35c8b914 100644
      if (node->op == GGML_OP_ADD) {
          // the allocator often puts an add in place; ggml_cuda_p60_add_rms_norm_mul allows exact aliasing only
          if (ggml_can_fuse_subgraph(cgraph, i, { GGML_OP_ADD, GGML_OP_ADD, GGML_OP_RMS_NORM, GGML_OP_MUL }, { i + 1, i + 3 }) &&
+diff --git a/ggml/src/ggml-cuda/fusion.cuh b/ggml/src/ggml-cuda/fusion.cuh
+index 44380592a..43565b3ec 100644
+--- a/ggml/src/ggml-cuda/fusion.cuh
++++ b/ggml/src/ggml-cuda/fusion.cuh
+@@ -14,3 +14,5 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
+ 
+ // add alloc deps for the fusions that need their inputs to stay alive (called from graph_optimize)
+ void ggml_cuda_fusion_add_alloc_deps(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgraph, ggml_backend_graph_optimize_params * params);
++
++bool ggml_cuda_compute_forward(ggml_backend_cuda_context & ctx, struct ggml_tensor * dst);
+diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
+index 3b85abcc3..1fa427742 100644
+--- a/ggml/src/ggml-cuda/ggml-cuda.cu
++++ b/ggml/src/ggml-cuda/ggml-cuda.cu
+@@ -997,6 +997,11 @@ ggml_backend_cuda_context::~ggml_backend_cuda_context() {
+ 
+     q8_1_cache_free();
+ 
++    if (p60_mega_bar != nullptr) {
++        ggml_cuda_set_device(device);
++        CUDA_CHECK(cudaFree(p60_mega_bar));
++    }
++
+     if (copy_event != nullptr) {
+         CUDA_CHECK(cudaEventDestroy(copy_event));
+     }
+@@ -2651,7 +2656,7 @@ static void ggml_cuda_op_mul_mat_scale(ggml_backend_cuda_context & ctx, ggml_ten
+     CUDA_CHECK(cudaGetLastError());
+ }
+ 
+-static bool ggml_cuda_compute_forward(ggml_backend_cuda_context & ctx, struct ggml_tensor * dst) {
++bool ggml_cuda_compute_forward(ggml_backend_cuda_context & ctx, struct ggml_tensor * dst) {
+     switch (dst->op) {
+         case GGML_OP_ARGMAX:
+             ggml_cuda_argmax(ctx, dst);
 diff --git a/ggml/src/ggml-cuda/p60-mega.cu b/ggml/src/ggml-cuda/p60-mega.cu
 new file mode 100644
 index 000000000..e38fbe2ee

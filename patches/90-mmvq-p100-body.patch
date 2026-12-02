@@ -1,6 +1,6 @@
 diff --git a/ggml/src/ggml-cuda/active-tokens.cuh b/ggml/src/ggml-cuda/active-tokens.cuh
 new file mode 100644
-index 000000000..9818ecca8
+index 0000000..9818ecc
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/active-tokens.cuh
 @@ -0,0 +1,19 @@
@@ -24,10 +24,10 @@ index 000000000..9818ecca8
 +        ? ggml_cuda_active_tokens_n : n;
 +}
 diff --git a/ggml/src/ggml-cuda/common.cuh b/ggml/src/ggml-cuda/common.cuh
-index ed641fc2e..1f46147a2 100644
+index 18d98f1..2321c40 100644
 --- a/ggml/src/ggml-cuda/common.cuh
 +++ b/ggml/src/ggml-cuda/common.cuh
-@@ -1584,6 +1584,26 @@ struct ggml_backend_cuda_context {
+@@ -1590,6 +1590,26 @@ struct ggml_backend_cuda_context {
  
      ~ggml_backend_cuda_context();
  
@@ -55,18 +55,18 @@ index ed641fc2e..1f46147a2 100644
          if (streams[device][stream] == nullptr) {
              ggml_cuda_set_device(device);
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index 0d06a90ed..cd1bdb937 100644
+index 3201804..f86c1e6 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
-@@ -36,6 +36,7 @@
+@@ -37,6 +37,7 @@
  #include "ggml-cuda/mmq-few.cuh"
  #include "ggml-cuda/mmvf.cuh"
  #include "ggml-cuda/mmvq.cuh"
 +#include "ggml-cuda/mmvq-p100-body.cuh"
- #include "ggml-cuda/mmvq-p60.cuh"
  #include "ggml-cuda/p60-mega.cuh"
- #include "ggml-cuda/p60-mega-x.cuh"
-@@ -869,6 +870,7 @@ ggml_backend_cuda_context::ggml_backend_cuda_context(int device) :
+ #include "ggml-cuda/norm.cuh"
+ #include "ggml-cuda/opt-step-adamw.cuh"
+@@ -871,6 +872,7 @@ ggml_backend_cuda_context::ggml_backend_cuda_context(int device) :
      device(device),
      name(GGML_CUDA_NAME + std::to_string(device)),
      concurrent_stream_context(std::make_unique<ggml_cuda_stream_context>()) {
@@ -74,13 +74,25 @@ index 0d06a90ed..cd1bdb937 100644
  }
  
  #ifdef USE_CUDA_GRAPH
-@@ -3440,6 +3442,13 @@ static bool ggml_cuda_graph_update_required(ggml_backend_cuda_context * cuda_ctx
+@@ -1018,6 +1020,11 @@ ggml_backend_cuda_context::~ggml_backend_cuda_context() {
+             CUBLAS_CHECK(cublasLtDestroy(cublaslt_handles[i]));
+         }
+ #endif
++        if (mmvq_q8_1_ptr[i] != nullptr) {
++            CUDA_CHECK(cudaFree(mmvq_q8_1_ptr[i]));
++            mmvq_q8_1_ptr[i] = nullptr;
++            mmvq_q8_1_cap[i] = 0;
++        }
+     }
+ }
+ 
+@@ -3208,6 +3215,13 @@ static bool ggml_cuda_graph_update_required(ggml_backend_cuda_context * cuda_ctx
      const void * graph_key = ggml_cuda_graph_get_key(cgraph);
      ggml_cuda_graph * graph = cuda_ctx->cuda_graph(graph_key);
  
 +    // Patch 90: checked before the uid fast path; the adopted q8_1 buffer can move without any
 +    // node property changing, and a captured graph would replay against the freed pointer.
-+    if (ggml_cuda_mmvq_p100_body_enabled() && graph->mmvq_q8_1_epoch != cuda_ctx->mmvq_q8_1_epoch) {
++    if (ggml_cuda_mmvq_p100_body_enabled(ggml_cuda_info().devices[cuda_ctx->device].cc) && graph->mmvq_q8_1_epoch != cuda_ctx->mmvq_q8_1_epoch) {
 +        graph->mmvq_q8_1_epoch = cuda_ctx->mmvq_q8_1_epoch;
 +        return true;
 +    }
@@ -88,18 +100,18 @@ index 0d06a90ed..cd1bdb937 100644
      if (cgraph->uid != 0 &&
          cgraph->uid == graph->uid) {
          if (ggml_cuda_graph_debug_enabled()) {
-@@ -6954,6 +6963,9 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
+@@ -3360,6 +3374,9 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
      // is unsafe.  The record is cleared per graph computation.
      const bool                   allow_defer = stream_ctx.concurrent_events.empty();
      cuda_ctx->gdn_gather_reset_graph();
-+    if (ggml_cuda_mmvq_p100_body_enabled()) {
++    if (ggml_cuda_mmvq_p100_body_enabled(ggml_cuda_info().devices[cuda_ctx->device].cc)) {
 +        cuda_ctx->mmvq_q8_1_invalidate();
 +    }
      bool                         is_concurrent_event_active = false;
      ggml_cuda_concurrent_event * concurrent_event           = nullptr;
      bool                         should_launch_concurrent_events = false;
 diff --git a/ggml/src/ggml-cuda/graph.cuh b/ggml/src/ggml-cuda/graph.cuh
-index 3c55097bc..640a6be8f 100644
+index 8a91e19..1b395a7 100644
 --- a/ggml/src/ggml-cuda/graph.cuh
 +++ b/ggml/src/ggml-cuda/graph.cuh
 @@ -53,6 +53,8 @@ struct ggml_cuda_graph {
@@ -113,10 +125,10 @@ index 3c55097bc..640a6be8f 100644
      struct node_properties {
 diff --git a/ggml/src/ggml-cuda/mmvq-p100-body.cu b/ggml/src/ggml-cuda/mmvq-p100-body.cu
 new file mode 100644
-index 000000000..27904e1c6
+index 0000000..7e93811
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/mmvq-p100-body.cu
-@@ -0,0 +1,2354 @@
+@@ -0,0 +1,2372 @@
 +#include "mmvq.cuh"
 +#include "mmvq-p100-body.cuh"
 +#include "quantize.cuh"
@@ -131,10 +143,16 @@ index 000000000..27904e1c6
 +int ggml_cuda_active_tokens_full = 0;
 +
 +// Patch 90 runtime kill switch: default ON on Pascal; other architectures keep upstream dispatch.
++bool ggml_cuda_mmvq_p100_body_enabled(int cc) {
++    static const bool enabled = [] {
++        const char * e = getenv("GGML_CUDA_MMVQ_P100_BODY");
++        return e == nullptr || atoi(e) != 0;
++    }();
++    return enabled && cc == GGML_CUDA_CC_PASCAL;
++}
++
 +bool ggml_cuda_mmvq_p100_body_enabled() {
-+    const char * e = getenv("GGML_CUDA_MMVQ_P100_BODY");
-+    const int cc = ggml_cuda_info().devices[ggml_cuda_get_device()].cc;
-+    return cc == GGML_CUDA_CC_PASCAL && (e == nullptr || atoi(e) != 0);
++    return ggml_cuda_mmvq_p100_body_enabled(ggml_cuda_info().devices[ggml_cuda_get_device()].cc);
 +}
 +
 +#include <cstdint>
@@ -2171,7 +2189,7 @@ index 000000000..27904e1c6
 +void ggml_cuda_mul_mat_vec_q_p100(
 +        ggml_backend_cuda_context & ctx, const ggml_tensor * src0, const ggml_tensor * src1, const ggml_tensor * ids, ggml_tensor * dst,
 +        const ggml_cuda_mm_fusion_args_host * fusion) {
-+    GGML_ASSERT(        src1->type == GGML_TYPE_F32);
++    GGML_ASSERT(        src1->type == GGML_TYPE_F32 || src1->type == GGML_TYPE_BF16);
 +    GGML_ASSERT(        dst->type  == GGML_TYPE_F32);
 +    GGML_ASSERT(!ids || ids->type  == GGML_TYPE_I32); // Optional, used for batched GGML_MUL_MAT_ID.
 +    // adoption: their mmv-p100 decoder framework is not taken (BF16-only by default)
@@ -2191,7 +2209,6 @@ index 000000000..27904e1c6
 +
 +    GGML_ASSERT(!ids || ne12 <= MMVQ_MAX_BATCH_SIZE);
 +
-+    const float   * src1_d =       (const float   *) src1->data;
 +    const int32_t *  ids_d = ids ? (const int32_t *)  ids->data : nullptr;
 +    float         *  dst_d =       (float         *)  dst->data;
 +
@@ -2281,39 +2298,52 @@ index 000000000..27904e1c6
 +    const int dev = ggml_cuda_get_device();
 +
 +    const bool q8_1_hit = ctx.mmvq_q8_1_src1[dev] == src1 &&
-+                          ctx.mmvq_q8_1_data[dev] == src1_d &&
-+                          ctx.mmvq_q8_1_type[dev] == src0->type &&
++                          ctx.mmvq_q8_1_data[dev] == src1->data &&
++                          ctx.mmvq_q8_1_type[dev] == src1->type &&
 +                          ctx.mmvq_q8_1_need[dev] == q8_1_bytes &&
 +                          ctx.mmvq_q8_1_ptr [dev] != nullptr;
 +
++    ggml_cuda_pool_alloc<char> src1_q8_1_pool(ctx.pool(dev));
++    char * src1_q8_1_ptr = (char *) ctx.mmvq_q8_1_ptr[dev];
++
 +    if (!q8_1_hit) {
++        bool use_pool = false;
 +        if (ctx.mmvq_q8_1_cap[dev] < q8_1_bytes) {
-+            if (ctx.mmvq_q8_1_ptr[dev] != nullptr) {
-+                CUDA_CHECK(cudaFree(ctx.mmvq_q8_1_ptr[dev]));
-+                ctx.mmvq_q8_1_ptr[dev] = nullptr;
++            cudaStreamCaptureStatus cap_status = cudaStreamCaptureStatusNone;
++            if (cudaStreamIsCapturing(stream, &cap_status) == cudaSuccess && cap_status != cudaStreamCaptureStatusNone) {
++                // cudaFree/cudaMalloc are illegal during CUDA graph stream capture; fall back to the device pool.
++                use_pool = true;
++            } else {
++                if (ctx.mmvq_q8_1_ptr[dev] != nullptr) {
++                    CUDA_CHECK(cudaFree(ctx.mmvq_q8_1_ptr[dev]));
++                    ctx.mmvq_q8_1_ptr[dev] = nullptr;
++                }
++                // + 16: the Pascal staging reads whole 16-byte units and can run up to 15 bytes past
++                // the last block. q8_1_bytes has no slack of its own when ne10 is already a multiple
++                // of MATRIX_ROW_PADDING, so without this the read leaves the allocation.
++                CUDA_CHECK(cudaMalloc(&ctx.mmvq_q8_1_ptr[dev], q8_1_bytes + 16));
++                ctx.mmvq_q8_1_cap[dev] = q8_1_bytes;
++                // the pointer just moved; any CUDA graph captured against the old one must be
++                // re-captured rather than replayed (see ggml_cuda_graph::mmvq_q8_1_epoch)
++                ctx.mmvq_q8_1_epoch++;
 +            }
-+            // + 16: the Pascal staging reads whole 16-byte units and can run up to 15 bytes past
-+            // the last block. q8_1_bytes has no slack of its own when ne10 is already a multiple
-+            // of MATRIX_ROW_PADDING, so without this the read leaves the allocation.
-+            CUDA_CHECK(cudaMalloc(&ctx.mmvq_q8_1_ptr[dev], q8_1_bytes + 16));
-+            ctx.mmvq_q8_1_cap[dev] = q8_1_bytes;
-+            // the pointer just moved; any CUDA graph captured against the old one must be
-+            // re-captured rather than replayed (see ggml_cuda_graph::mmvq_q8_1_epoch)
-+            ctx.mmvq_q8_1_epoch++;
 +        }
++        src1_q8_1_ptr = use_pool ? src1_q8_1_pool.alloc(q8_1_bytes + 16) : (char *) ctx.mmvq_q8_1_ptr[dev];
 +
 +        const int64_t s11 = src1->nb[1] / ts_src1;
 +        const int64_t s12 = src1->nb[2] / ts_src1;
 +        const int64_t s13 = src1->nb[3] / ts_src1;
-+        quantize_row_q8_1_cuda(src1_d, (char *) ctx.mmvq_q8_1_ptr[dev], ne10, s11, s12, s13, ne10_padded, ne11a, ne12, ne13, stream);
++        quantize_row_q8_1_cuda(src1->data, src1->type, src1_q8_1_ptr, ne10, s11, s12, s13, ne10_padded, ne11a, ne12, ne13, stream);
 +
-+        ctx.mmvq_q8_1_src1[dev] = src1;
-+        ctx.mmvq_q8_1_data[dev] = src1_d;
-+        ctx.mmvq_q8_1_type[dev] = src0->type;
-+        ctx.mmvq_q8_1_need[dev] = q8_1_bytes;
++        if (!use_pool) {
++            ctx.mmvq_q8_1_src1[dev] = src1;
++            ctx.mmvq_q8_1_data[dev] = src1->data;
++            ctx.mmvq_q8_1_type[dev] = src1->type;
++            ctx.mmvq_q8_1_need[dev] = q8_1_bytes;
++        }
 +    }
 +
-+    struct { char * get() const { return p; } char * p; } src1_q8_1 { (char *) ctx.mmvq_q8_1_ptr[dev] };
++    struct { char * get() const { return p; } char * p; } src1_q8_1 { src1_q8_1_ptr };
 +
 +    const int64_t s01 = src0->nb[1] / ts_src0;
 +    const int64_t s11 = ne10_padded / QK8_1;
@@ -2473,13 +2503,14 @@ index 000000000..27904e1c6
 +}
 diff --git a/ggml/src/ggml-cuda/mmvq-p100-body.cuh b/ggml/src/ggml-cuda/mmvq-p100-body.cuh
 new file mode 100644
-index 000000000..28ea04cbe
+index 0000000..b9ed2b0
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/mmvq-p100-body.cuh
-@@ -0,0 +1,16 @@
+@@ -0,0 +1,17 @@
 +#pragma once
 +#include "common.cuh"
 +
++bool ggml_cuda_mmvq_p100_body_enabled(int cc);
 +bool ggml_cuda_mmvq_p100_body_enabled();
 +
 +bool ggml_cuda_should_use_mmvq_p100(enum ggml_type type, int cc, int64_t ne11);
@@ -2494,7 +2525,7 @@ index 000000000..28ea04cbe
 +    const char * src1_ddq_i, float * dst_dd_i, const int64_t row_low, const int64_t row_high, const int64_t src1_ncols,
 +    const int64_t src1_padded_row_size, cudaStream_t stream);
 diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
-index f18041be9..ca4277b5b 100644
+index b72e3f1..90404a4 100644
 --- a/ggml/src/ggml-cuda/mmvq.cu
 +++ b/ggml/src/ggml-cuda/mmvq.cu
 @@ -1,4 +1,5 @@
@@ -2507,7 +2538,7 @@ index f18041be9..ca4277b5b 100644
  }
  
  bool ggml_cuda_should_use_mmvq(enum ggml_type type, int cc, int64_t ne11) {
-+    if (ggml_cuda_mmvq_p100_body_enabled()) {
++    if (ggml_cuda_mmvq_p100_body_enabled(cc)) {
 +        return ggml_cuda_should_use_mmvq_p100(type, cc, ne11);
 +    }
      if (!ggml_is_quantized(type)) {
@@ -2517,7 +2548,7 @@ index f18041be9..ca4277b5b 100644
      GGML_ASSERT(        dst->type  == GGML_TYPE_F32);
      GGML_ASSERT(!ids || ids->type  == GGML_TYPE_I32); // Optional, used for batched GGML_MUL_MAT_ID.
  
-+    if (ggml_cuda_mmvq_p100_body_enabled()) {
++    if (ggml_cuda_mmvq_p100_body_enabled(ggml_cuda_info().devices[ctx.device].cc)) {
 +        ggml_cuda_mul_mat_vec_q_p100(ctx, src0, src1, ids, dst, fusion);
 +        return;
 +    }
@@ -2539,7 +2570,7 @@ index f18041be9..ca4277b5b 100644
      const int64_t row_diff = row_high - row_low;
 diff --git a/ggml/src/ggml-cuda/vecdotq-p100.cuh b/ggml/src/ggml-cuda/vecdotq-p100.cuh
 new file mode 100644
-index 000000000..be66bc4e6
+index 0000000..be66bc4
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/vecdotq-p100.cuh
 @@ -0,0 +1,577 @@

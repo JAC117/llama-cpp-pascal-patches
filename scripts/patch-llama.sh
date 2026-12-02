@@ -18,10 +18,9 @@
 # still exit 0. If the ref check fails, the patches are not applied at all.
 set -uo pipefail
 
-PINNED_REF="v1.1.0"
-# the commit the annotated tag peels to, not the tag object sha: `git rev-parse v1.1.0` answers with
-# the tag object (bdda03620), `git rev-parse v1.1.0^{commit}` answers with what you can check out.
-PINNED_COMMIT="171527522"
+PINNED_REF="master"
+PINNED_COMMIT="16f090f92"
+PINNED_SHA="16f090f92c0e2ac6dfddcaf93589a9b158c598c7"
 SOURCE="https://github.com/ggml-org/llama.cpp"
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -48,6 +47,14 @@ done
 
 patches=$(ls "$here"/patches/*.patch 2>/dev/null | wc -l)
 [ "$patches" -gt 0 ] || { echo "no .patch files in $here/patches" >&2; exit 2; }
+# A patch must never carry patch(1)/editor backup files: they apply cleanly, so the hunk checks below never notice,
+# but they drop stale full-file copies into the tree (the b12832 rebase leaked ~13k lines of them).
+junk=$(grep -HnE '^diff --git a/.* b/.*(\.orig|\.rej|~)$' "$here"/patches/*.patch)
+if [ -n "$junk" ]; then
+    echo "BACKUP FILES in the patch set - strip these sections and re-check:" >&2
+    echo "$junk" >&2
+    exit 1
+fi
 
 echo "patch set : $here ($patches patch files)"
 echo "llama.cpp : $SOURCE @ $ref (expecting $commit)"
@@ -56,17 +63,28 @@ echo "target    : $target"
 if [ -d "$target/.git" ]; then
     echo "fetching existing clone"
     git -C "$target" fetch --depth 1 origin "$ref" || git -C "$target" fetch origin "$ref" || exit 1
-    git -C "$target" checkout -q FETCH_HEAD || exit 1
-    git -C "$target" checkout -q -- . || exit 1     # idempotent: drop a previous apply
+    git -C "$target" checkout -q -f FETCH_HEAD || exit 1  # -f: idempotent, drops a previous apply
     git -C "$target" clean -qfd || exit 1            # untracked files a previous apply created; build/ is ignored
 else
-    [ -e "$target" ] && [ -z "$(ls -A "$target" 2>/dev/null)" ] || [ ! -e "$target" ] || {
-        echo "$target exists and is not an empty llama.cpp clone; use --force to remove it" >&2; exit 2; }
-    [ "$force" -eq 1 ] && { echo "removing existing $target"; rm -rf "$target"; }
-    git clone --depth 1 --branch "$ref" "$SOURCE" "$target" || exit 1
+    if [ -e "$target" ] && [ -n "$(ls -A "$target" 2>/dev/null)" ]; then
+        [ "$force" -eq 1 ] || {
+            echo "$target exists and is not an empty llama.cpp clone; use --force to remove it" >&2; exit 2; }
+        echo "removing existing $target"; rm -rf "$target"
+    fi
+    if [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then
+        git init -q "$target" && git -C "$target" remote add origin "$SOURCE" &&
+            git -C "$target" fetch --depth 1 origin "$ref" && git -C "$target" checkout -q FETCH_HEAD || exit 1
+    else
+        git clone --depth 1 --branch "$ref" "$SOURCE" "$target" || exit 1
+    fi
 fi
 
 full=$(git -C "$target" rev-parse HEAD)
+if [ "$ref" = "$PINNED_REF" ] && [ "$commit" = "$PINNED_COMMIT" ] && [ "${full#"$PINNED_COMMIT"}" = "$full" ]; then
+    git -C "$target" fetch -q --depth 1 origin "$PINNED_SHA" &&
+        git -C "$target" checkout -q FETCH_HEAD || exit 1
+    full=$(git -C "$target" rev-parse HEAD)
+fi
 actual=$(git -C "$target" rev-parse --short HEAD)
 if [ -n "$commit" ] && [ "${full#"$commit"}" = "$full" ]; then
     echo "HEAD is $actual ($full), expected a tree starting with $commit - this patch set is generated at" >&2

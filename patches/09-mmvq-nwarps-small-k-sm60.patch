@@ -1,5 +1,5 @@
 diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
-index 5115a848e..1b2aa9e55 100644
+index 2b2e04faa..8e73b5967 100644
 --- a/ggml/src/ggml-cuda/mmvq.cu
 +++ b/ggml/src/ggml-cuda/mmvq.cu
 @@ -477,8 +477,32 @@ static constexpr __device__ int get_mmvq_mmid_max_batch_for_device() {

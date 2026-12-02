@@ -1,16 +1,25 @@
 # The patches
 
-80 patches at this ref, grouped by scope below - 39 that we carry, the 37-patch P60 block (52-89), the three
-adopted from the junkgpulab fork (90-92), and a build-hygiene cleanup (93); the application order is the file numbering. Order matters: several touch the same files, and later ones build
-on earlier ones. The tag is recorded once, in the top-level README.
+81 patches at this ref, grouped by scope below - 39 that we carry, the 37-patch P60 block (52-89), the three
+adopted from the junkgpulab fork (90-92), a build-hygiene cleanup (93), and Windows MSVC / multi-arch build
+portability (94); the application order is the file numbering. Order matters: several touch the same files,
+and later ones build on earlier ones. The tag is recorded once, in the top-level README.
 
-**`main` targets llama.cpp `v1.1.0` (`171527522`), 415 commits past `v1.0.0`** - a llama.cpp release is
-maintained on `main`, a pre-release build gets a branch (`b12211` is one). **80 patches**: no patch was deleted
-at this ref; **93** is a small build-warning cleanup. v1.1.0 absorbed no whole patch here, but 25 of the 79
-carried diffs changed beyond line numbers; 54 carried across content-identical. All 80 are regenerated against it and verified in numeric
-order at zero fuzz and zero offset, and the clean-room tree they rebuild is byte-identical to the reviewed
-one. The identifier sweep's only miss is `GGML_CUDA_P60_MEGA_GRAPHS`, introduced by 85 and deleted by 86 in
-the same set.
+**This branch targets llama.cpp `master` (`16f090f92`)** - all **81 patches** (`01` through `94`) are
+regenerated against `16f090f92c0e2ac6dfddcaf93589a9b158c598c7` and verified in numeric order at zero fuzz
+and zero offset (`patch -p1 -F0`, 60 files touched). The identifier sweep's only miss is
+`GGML_CUDA_P60_MEGA_GRAPHS`, introduced by 85 and deleted by 86 in the same set.
+
+### What `master` (`16f090f92`) moved past `v1.1.0` (`171527522`)
+
+| upstream change | what it did to the set |
+|---|---|
+| `b671865c7` (#33087) extracted CUDA fusion into `fusion.cu` / `fusion.cuh` | 25 fusion and persistent-layer-half patches (`18`–`27`, `54`–`89`) retargeted to `fusion.cu` / `fusion.cuh` |
+| `09c141064` (#32533) added `BF16` `src1` and 12-arg `quantize_row_q8_1_cuda` | **10/35/55/90** updated to pass `src1->type` and key `q8_1` caches on `src1->type` |
+| `2a335259c` (#33063) added `fattn_indexed_bias` | **31/65** pass `fattn_indexed_bias{}` and decline when indexed bias is active |
+| `a38695013` (#28898) weight-scale refactor & `bool` matmul dispatch | **15** ported to `w_scales`; **36/71** updated return paths and `!scale_fold` guards |
+| `7b74cb92d` (#28841) in-place recurrent/conv state views | **87** supports both direct `VIEW` state reads and snapshot `GET_ROWS` gathers |
+| `caea914e9` multi-dimensional non-contiguous `CONCAT` | **04** keeps the flat 1-launch kernel gated to `ne2 == 1 && ne3 == 1` |
 
 ### What `v1.1.0` moved, and what it cost the set
 
@@ -1993,3 +2002,11 @@ The v1.1.0 CUDA build exposed four NVCC `#177-D` warnings for `mmvq_x<type>::vdr
 The multi-token exact-MoE path reads `lean<type>`, not that single-token helper table, so the member is
 intentionally unused in this translation unit's active path. This patch marks the helper `__attribute__((used))`
 and suppresses only NVCC diagnostic 177 in that file. It changes no kernel arithmetic and no dispatch.
+
+### 94 · `windows-msvc-build` — `sm_60` / multi-arch / MSVC — **build portability, in the set**
+
+Fixes Windows MSVC host-compiler compatibility and multi-architecture CUDA builds (e.g., `-DCMAKE_CUDA_ARCHITECTURES="60;86"`):
+
+- Replaces local `constexpr` variables inside generic lambdas with `using ... = decltype(...)` type aliases in `mmvq-f16.cu` (MSVC rejects `constexpr` local references inside nested lambdas).
+- Replaces GCC-only `__attribute__((unused))` / `__attribute__((used))` with standard C++17 `[[maybe_unused]]` in `p60-mega-x.cu`.
+- Removes `#if defined(__CUDA_ARCH_LIST__) && __CUDA_ARCH_LIST__ == 600` preprocessor guards (and their dead `#else` branches) in P100-only `mmvq-p100-body.cu`, which expanded to a comma-separated list (`600, 860`) and failed to compile under multi-arch builds.
