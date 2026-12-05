@@ -1,5 +1,5 @@
 diff --git a/ggml/src/ggml-cuda/fusion.cu b/ggml/src/ggml-cuda/fusion.cu
-index 5181b77bc..3615fe8aa 100644
+index 08c63e1..ede9ec7 100644
 --- a/ggml/src/ggml-cuda/fusion.cu
 +++ b/ggml/src/ggml-cuda/fusion.cu
 @@ -2,6 +2,7 @@
@@ -18,7 +18,7 @@ index 5181b77bc..3615fe8aa 100644
  
  // the weight scale forms that the fused gate/up/GLU kernels apply: per-tensor or per-expert, NVFP4 (mmvq/mmq) or F8 (mmvf)
  static bool ggml_cuda_mm_weight_scale_fusable(const ggml_tensor * mm) {
-@@ -2271,7 +2273,7 @@ static bool p60_mat(const ggml_tensor * t, ggml_type type, int64_t ne0, int64_t
+@@ -2281,7 +2283,7 @@ static bool p60_mat(const ggml_tensor * t, ggml_type type, int64_t ne0, int64_t
  static int p60_mega_fail(int line, const ggml_tensor * t, const ggml_tensor * at = nullptr) {
      static const bool dbg = getenv("GGML_CUDA_P60_MEGA_DEBUG") != nullptr;
      static std::map<int, int> n;
@@ -27,7 +27,7 @@ index 5181b77bc..3615fe8aa 100644
          fprintf(stderr, "p60-mega: no match at line %d (%s %s) at %s %s src0 %s src1 %s\n", line, ggml_op_desc(t), t->name,
              at ? ggml_op_desc(at) : "-", at ? at->name : "-", at && at->src[0] ? at->src[0]->name : "-", at && at->src[1] ? at->src[1]->name : "-");
      }
-@@ -2307,6 +2309,8 @@ static int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -2317,6 +2319,8 @@ static int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
      const ggml_tensor * qkv = nullptr, * z = nullptr, * out = nullptr, * alpha = nullptr, * beta = nullptr;
      const ggml_tensor * dt = nullptr, * ssa = nullptr, * conv = nullptr, * snorm = nullptr, * cs_get = nullptr, * ss_get = nullptr;
      const ggml_tensor * cs_cpy = nullptr, * ss_cpy = nullptr, * gdn = nullptr;
@@ -36,7 +36,7 @@ index 5181b77bc..3615fe8aa 100644
      float eps_l2 = -1.0f, scale_l2 = -1.0f, eps_gn = -1.0f;
      ggml_tensor * prerun[8];
      int n_prerun = 0;
-@@ -2343,8 +2347,22 @@ static int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -2353,8 +2357,22 @@ static int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
                  }
                  if (p60_is_node(t->src[0], "conv_state_last", il)) {
                      cs_cpy = t;
@@ -59,7 +59,7 @@ index 5181b77bc..3615fe8aa 100644
                  } else {
                      P60_MEGA_FAIL;
                  }
-@@ -2403,19 +2421,67 @@ static int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -2413,19 +2431,67 @@ static int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
          }
      }
      const ggml_tensor * add = g->nodes[e];
@@ -134,7 +134,7 @@ index 5181b77bc..3615fe8aa 100644
              !p60_range_private(g, i, e, add)) {
          P60_MEGA_FAIL;
      }
-@@ -2430,13 +2496,18 @@ static int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -2440,13 +2506,18 @@ static int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
      a.dt = (const float *) dt->data; a.a = (const float *) ssa->data; a.conv = (const float *) conv->data; a.snorm = (const float *) snorm->data;
      a.eps_l2 = eps_l2; a.scale_l2 = scale_l2; a.eps_gn = eps_gn;
      a.cs_base = (const float *) cs_get->src[0]->data; a.cs_ids = (const int32_t *) cs_get->src[1]->data; a.cs_row = cs_get->src[0]->nb[1] / sizeof(float);
@@ -155,7 +155,7 @@ index 5181b77bc..3615fe8aa 100644
      return e - i;
  }
  
-@@ -2468,6 +2539,7 @@ static int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -2478,6 +2549,7 @@ static int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
      const ggml_tensor * router = nullptr, * sgate = nullptr, * gate = nullptr, * up = nullptr, * down = nullptr;
      const ggml_tensor * sg = nullptr, * su = nullptr, * sd = nullptr, * ids = nullptr;
      int n_softmax = 0, n_div = 0;
@@ -163,7 +163,7 @@ index 5181b77bc..3615fe8aa 100644
      for (int k = i + 2; k < e; k++) {
          const ggml_tensor * t = g->nodes[k];
          cur_t = t;
-@@ -2504,7 +2576,7 @@ static int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -2514,7 +2586,7 @@ static int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
                  else if (p60_is_weight(t->src[0], il, "ffn_down_exps.weight")) down = t->src[0];
                  else P60_MEGA_FAIL;
                  ids = t->src[2];
@@ -172,7 +172,7 @@ index 5181b77bc..3615fe8aa 100644
                  break;
              default:
                  P60_MEGA_FAIL;
-@@ -2512,12 +2584,12 @@ static int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -2522,12 +2594,12 @@ static int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
      }
      const ggml_tensor * add = g->nodes[e];
      if (!router || !sgate || !gate || !up || !down || !sg || !su || !sd || !ids || n_softmax != 1 || n_div != 1 ||
@@ -187,7 +187,7 @@ index 5181b77bc..3615fe8aa 100644
              !p60_range_private(g, i, e, add)) {
          P60_MEGA_FAIL;
      }
-@@ -2531,7 +2603,11 @@ static int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -2541,7 +2613,11 @@ static int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
      a.router = (const float *) router->data; a.sgate = (const float *) sgate->data;
      a.gate = (const char *) gate->data; a.up = (const char *) up->data; a.down = (const char *) down->data;
      a.sg = (const char *) sg->data; a.su = (const char *) su->data; a.sd = (const char *) sd->data;
@@ -202,7 +202,7 @@ index 5181b77bc..3615fe8aa 100644
  
 diff --git a/ggml/src/ggml-cuda/p60-mega-t.cu b/ggml/src/ggml-cuda/p60-mega-t.cu
 new file mode 100644
-index 000000000..cf1a4befd
+index 0000000..cf1a4be
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/p60-mega-t.cu
 @@ -0,0 +1,861 @@
@@ -1068,7 +1068,7 @@ index 000000000..cf1a4befd
 +    mega_launch(ctx, kern[n_tokens - 1], kp, 3);
 +}
 diff --git a/ggml/src/ggml-cuda/p60-mega.cuh b/ggml/src/ggml-cuda/p60-mega.cuh
-index 1225e445f..2e2c6c16c 100644
+index 1225e44..2e2c6c1 100644
 --- a/ggml/src/ggml-cuda/p60-mega.cuh
 +++ b/ggml/src/ggml-cuda/p60-mega.cuh
 @@ -54,3 +54,10 @@ struct ggml_cuda_p60_mega_moe_args {

@@ -1,5 +1,5 @@
 diff --git a/ggml/src/ggml-cuda/top-k.cu b/ggml/src/ggml-cuda/top-k.cu
-index 841f6c3e2..2e0412c3a 100644
+index 841f6c3..2e0412c 100644
 --- a/ggml/src/ggml-cuda/top-k.cu
 +++ b/ggml/src/ggml-cuda/top-k.cu
 @@ -485,6 +485,256 @@ static __global__ void __launch_bounds__(CUDA_TOP_K_BLOCK)

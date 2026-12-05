@@ -19,8 +19,8 @@
 set -uo pipefail
 
 PINNED_REF="master"
-PINNED_COMMIT="16f090f92"
-PINNED_SHA="16f090f92c0e2ac6dfddcaf93589a9b158c598c7"
+PINNED_COMMIT="7a7142b20"
+PINNED_SHA="7a7142b20f012d06e9a351e3ab0bc9b6553b9475"
 SOURCE="https://github.com/ggml-org/llama.cpp"
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)

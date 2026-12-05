@@ -92,7 +92,7 @@ index bbedf63..56f8572 100644
      };
      using I = std::integral_constant<int, 1>;
 diff --git a/ggml/src/ggml-cuda/mmvq-p100-body.cu b/ggml/src/ggml-cuda/mmvq-p100-body.cu
-index 8f6e8c8..4b555c9 100644
+index 162d36a..1e0606b 100644
 --- a/ggml/src/ggml-cuda/mmvq-p100-body.cu
 +++ b/ggml/src/ggml-cuda/mmvq-p100-body.cu
 @@ -68,59 +68,21 @@ static constexpr __device__ vec_dot_q_cuda_t get_vec_dot_q_cuda(ggml_type type)

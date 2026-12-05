@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/common.cuh b/ggml/src/ggml-cuda/common.cuh
-index 65ff7ccd1..1fd163cea 100644
+index a60f749..dcd1249 100644
 --- a/ggml/src/ggml-cuda/common.cuh
 +++ b/ggml/src/ggml-cuda/common.cuh
-@@ -1475,6 +1475,37 @@ struct ggml_backend_cuda_context {
+@@ -1513,6 +1513,37 @@ struct ggml_backend_cuda_context {
          int64_t             nrows  = 0;
          int64_t             s[2]   = { 0, 0 }; // row stride, K
      };
@@ -40,7 +40,7 @@ index 65ff7ccd1..1fd163cea 100644
      static constexpr int p60_x_cache_n = 4;
      p60_x_cache_entry p60_x_cache[p60_x_cache_n];
      int               p60_x_cache_next = 0;
-@@ -1492,6 +1523,10 @@ struct ggml_backend_cuda_context {
+@@ -1530,6 +1561,10 @@ struct ggml_backend_cuda_context {
              e.stream = nullptr;
              e.nrows  = 0;
          }
@@ -52,10 +52,10 @@ index 65ff7ccd1..1fd163cea 100644
  
      void q8_1_cache_free() {
 diff --git a/ggml/src/ggml-cuda/fusion.cu b/ggml/src/ggml-cuda/fusion.cu
-index 850e5fbe5..09d9fd3c2 100644
+index 2d10c90..950598e 100644
 --- a/ggml/src/ggml-cuda/fusion.cu
 +++ b/ggml/src/ggml-cuda/fusion.cu
-@@ -2106,6 +2106,106 @@ static bool ggml_cuda_should_fuse_pre_add_rms_norm(const ggml_tensor * add, cons
+@@ -2116,6 +2116,106 @@ static bool ggml_cuda_should_fuse_pre_add_rms_norm(const ggml_tensor * add, cons
      return true;
  }
  
@@ -162,7 +162,7 @@ index 850e5fbe5..09d9fd3c2 100644
  // The same conditions upstream's {RMS_NORM, MUL} fusion checks inside ggml_cuda_can_fuse,
  // factored out so they also work when the node indices are not consecutive
  static bool ggml_cuda_should_fuse_rms_norm_mul(const ggml_tensor * rms_norm, const ggml_tensor * mul) {
-@@ -2231,6 +2331,44 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
+@@ -2241,6 +2341,44 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
      // a scaled matmul only takes part in the gate/up/GLU fusion, which passes its weight scale on
      const bool scaled_mm = (node->op == GGML_OP_MUL_MAT || node->op == GGML_OP_MUL_MAT_ID) && ggml_get_src_scale(node, 0);
  
@@ -208,7 +208,7 @@ index 850e5fbe5..09d9fd3c2 100644
      if (node->op == GGML_OP_ADD) {
          // the allocator often puts an add in place; ggml_cuda_p60_add_rms_norm_mul allows exact aliasing only
 diff --git a/ggml/src/ggml-cuda/ssm-conv.cu b/ggml/src/ggml-cuda/ssm-conv.cu
-index 0e77a3b22..e9218484a 100644
+index 0e77a3b..e921848 100644
 --- a/ggml/src/ggml-cuda/ssm-conv.cu
 +++ b/ggml/src/ggml-cuda/ssm-conv.cu
 @@ -206,3 +206,100 @@ void ggml_cuda_op_ssm_conv(ggml_backend_cuda_context & ctx, ggml_tensor * dst, g
@@ -313,7 +313,7 @@ index 0e77a3b22..e9218484a 100644
 +        (float *) silu_dst->data, silu_dst->nb[1] / (int64_t) sizeof(float), n_t, wr);
 +}
 diff --git a/ggml/src/ggml-cuda/ssm-conv.cuh b/ggml/src/ggml-cuda/ssm-conv.cuh
-index 8514ca849..d71b934f8 100644
+index 8514ca8..d71b934 100644
 --- a/ggml/src/ggml-cuda/ssm-conv.cuh
 +++ b/ggml/src/ggml-cuda/ssm-conv.cuh
 @@ -1,3 +1,6 @@
@@ -324,7 +324,7 @@ index 8514ca849..d71b934f8 100644
 +// ssm_conv + silu with the conv-state gather, concat and update copies folded in; ctx.p60_conv_state holds the plan
 +void ggml_cuda_p60_ssm_conv_state(ggml_backend_cuda_context & ctx, const ggml_tensor * ssm_conv, ggml_tensor * silu_dst);
 diff --git a/src/models/qwen35moe.cpp b/src/models/qwen35moe.cpp
-index cf6dd9e74..f3dc7d33f 100644
+index cf6dd9e..f3dc7d3 100644
 --- a/src/models/qwen35moe.cpp
 +++ b/src/models/qwen35moe.cpp
 @@ -393,16 +393,20 @@ ggml_tensor * llama_model_qwen35moe::graph::build_layer_attn_linear(
