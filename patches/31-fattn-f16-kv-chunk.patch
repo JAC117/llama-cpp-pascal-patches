@@ -158,7 +158,7 @@ index b54802f..ae9789f 100644
 +    // Sparse-fa (DSV4/GLM) compacts the mask to a KV subset before the kernel runs; the mma
 +    // kernel (stream-k) and unified-KV (kv_rows) are not chunked either, so f16_extra must be
 +    // sized for the full KV cache to match the non-chunked conversion below.
-+    const int64_t kv_chunk = (stream_k || use_sparse || kv_rows != nullptr || has_bias) ? INT64_MAX : ggml_cuda_flash_attn_ext_f16_kv_chunk();
++    const int64_t kv_chunk = (stream_k || use_sparse || kv_rows != nullptr || bias_indexed) ? INT64_MAX : ggml_cuda_flash_attn_ext_f16_kv_chunk();
 +
      const ggml_cuda_flash_attn_ext_f16_extra_data f16_extra =
 -        ggml_cuda_flash_attn_ext_get_f16_extra_data(KQV, need_f16_K, need_f16_V);
@@ -175,7 +175,7 @@ index b54802f..ae9789f 100644
 +    const bool    convert_V = need_f16_V && V->type != GGML_TYPE_F16;
 +    // kv_rows (unified KV, #29510) reads K/V through a row list, so the column extent cannot be capped
 +    // there; the chunk path stays on the plain K->ne[1] form, which is what n_kv_cols equals then.
-+    const bool    chunked   = !kv_rows && !has_bias && (convert_K || convert_V) && n_kv_cols > kv_chunk;
++    const bool    chunked   = !kv_rows && !bias_indexed && (convert_K || convert_V) && n_kv_cols > kv_chunk;
 +    const int64_t ne11      = chunked ? kv_chunk : n_kv_cols;
 +
 +    if (!chunked && convert_K) {
@@ -331,7 +331,7 @@ index b54802f..ae9789f 100644
 +                mask ? int32_t(mask->nb[1] / sizeof(half)) : 0,
 +                mask ? int64_t(mask->nb[2] / sizeof(half)) : 0,
 +                mask ? int64_t(mask->nb[3] / sizeof(half)) : 0,
-+                fattn_indexed_bias{}
++                fattn_bias_indexed{}
 +            );
 +            CUDA_CHECK(cudaGetLastError());
 +
