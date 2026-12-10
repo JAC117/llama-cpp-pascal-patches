@@ -1,5 +1,5 @@
 diff --git a/ggml/src/ggml-cuda/p60-fa.cu b/ggml/src/ggml-cuda/p60-fa.cu
-index 1ce985d3f..d77c19046 100644
+index 1ce985d..d77c190 100644
 --- a/ggml/src/ggml-cuda/p60-fa.cu
 +++ b/ggml/src/ggml-cuda/p60-fa.cu
 @@ -266,7 +266,7 @@ namespace at {
@@ -21,7 +21,7 @@ index 1ce985d3f..d77c19046 100644
          }
          __syncthreads();
 diff --git a/ggml/src/ggml-cuda/p60-mega-t.cu b/ggml/src/ggml-cuda/p60-mega-t.cu
-index a5ba1eeb1..19d7f4186 100644
+index a5ba1ee..19d7f41 100644
 --- a/ggml/src/ggml-cuda/p60-mega-t.cu
 +++ b/ggml/src/ggml-cuda/p60-mega-t.cu
 @@ -417,7 +417,7 @@ using namespace mt;
@@ -70,7 +70,7 @@ index a5ba1eeb1..19d7f4186 100644
          if (lane == 0) inv[t] = 1.f / sc;
      }
 diff --git a/ggml/src/ggml-cuda/p60-mt.cuh b/ggml/src/ggml-cuda/p60-mt.cuh
-index 20c03bc24..f00059b59 100644
+index 20c03bc..f00059b 100644
 --- a/ggml/src/ggml-cuda/p60-mt.cuh
 +++ b/ggml/src/ggml-cuda/p60-mt.cuh
 @@ -31,6 +31,11 @@ __device__ __forceinline__ void stage_row(uint8_t * dst, const uint8_t * src, in

@@ -1,8 +1,8 @@
 diff --git a/ggml/include/ggml-backend.h b/ggml/include/ggml-backend.h
-index 58e771d42..363c245bd 100644
+index 4f63999..3d64741 100644
 --- a/ggml/include/ggml-backend.h
 +++ b/ggml/include/ggml-backend.h
-@@ -395,6 +395,16 @@ extern "C" {
+@@ -397,6 +397,16 @@ extern "C" {
      // Set a callback to be called when the compute buffers of a graph are being reallocated
      GGML_API void                 ggml_backend_sched_set_realloc_callback(ggml_backend_sched_t sched, ggml_backend_sched_realloc_callback callback, void * user_data);
  
@@ -20,7 +20,7 @@ index 58e771d42..363c245bd 100644
      // Meta backend
      //
 diff --git a/ggml/src/ggml-backend.cpp b/ggml/src/ggml-backend.cpp
-index a6ada4d9d..0f2387013 100644
+index 93e75af..ef6de6c 100644
 --- a/ggml/src/ggml-backend.cpp
 +++ b/ggml/src/ggml-backend.cpp
 @@ -20,6 +20,7 @@

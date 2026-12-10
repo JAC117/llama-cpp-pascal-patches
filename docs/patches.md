@@ -1,14 +1,25 @@
 # The patches
 
-81 patches at this ref, grouped by scope below - 39 that we carry, the 37-patch P60 block (52-89), the three
+80 patches at this ref, grouped by scope below - 38 that we carry, the 37-patch P60 block (52-89), the three
 adopted from the junkgpulab fork (90-92), a build-hygiene cleanup (93), and Windows MSVC / multi-arch build
 portability (94); the application order is the file numbering. Order matters: several touch the same files,
 and later ones build on earlier ones. The tag is recorded once, in the top-level README.
 
-**This branch targets llama.cpp `master` (`16f090f92`)** - all **81 patches** (`01` through `94`) are
-regenerated against `16f090f92c0e2ac6dfddcaf93589a9b158c598c7` and verified in numeric order at zero fuzz
-and zero offset (`patch -p1 -F0`, 60 files touched). The identifier sweep's only miss is
-`GGML_CUDA_P60_MEGA_GRAPHS`, introduced by 85 and deleted by 86 in the same set.
+**This branch targets llama.cpp `master` (`7a7142b20`)** - all **80 patches** (`01` through `94`, `04` retired) are
+regenerated against `7a7142b20f012d06e9a351e3ab0bc9b6553b9475` and verified in numeric order at zero fuzz
+and zero offset (`patch -p1 -F0`, 60 files touched). The knob sweep (`benchmarks/knob-sweep.sh`) resolves 75 of 76
+environment variables; its only miss is `GGML_CUDA_P60_MEGA_GRAPHS`, introduced by 85 and deleted by 86 in the same set.
+
+### What `master` (`7a7142b20`) moved past `16f090f92`
+
+| upstream change | what it did to the set |
+|---|---|
+| `ff37ac728` (#33389) added `concat_non_cont_flat` for small-`ne[0]` non-contiguous `CONCAT` | **absorbed 04**: upstream flattens 1D non-contiguous `CONCAT` when `dst->ne[0] <= CUDA_CONCAT_BLOCK_SIZE / 2`, covering delta-net's `ne0 = 4..8` conv-state shape |
+| `509468d5a` (#25479) added `MMVQ_PARAMETERS_PASCAL_DP4A` in `mmvq.cu` | **02/09** re-anchored around `MMVQ_PARAMETERS_PASCAL_DP4A`: **09** scopes `small_k` to `MMVQ_PARAMETERS_GENERIC` (`sm_60`), and **02** preserves `PASCAL_DP4A` in `calc_rows_per_block` |
+| `808d1fed5` (#33280) added `output_embd_spans` / `t_embd_span` in `llama-context.cpp` | **22** updated `output_embd_spans` to use `sched_active()` and handles `t_embd_span` in its encode/decode branches |
+| `c59af87cb` (#33463) extracted `concat_cont_cuda<T>` and `dim == 3` contiguous `CONCAT` | **27** re-anchored around `concat_cont_cuda<T>` in `concat.cu` |
+| `94f17f659` (#32610) added `dst` to `ggml_cuda_should_use_mmq_few` | **35** re-anchored to `ggml_cuda_should_use_mmq_few(src0, src1, ids, dst, cc)` |
+| `aa631e031` (#33178) cleaned up FlashAttention bias/sinks API (`bias`, `set_bias`, `set_sinks`) | **77** updated `build_attn_mha` guard to `bias == nullptr` and calls to `ggml_flash_attn_ext_set_bias` / `set_sinks` |
 
 ### What `master` (`16f090f92`) moved past `v1.1.0` (`171527522`)
 
@@ -19,7 +30,7 @@ and zero offset (`patch -p1 -F0`, 60 files touched). The identifier sweep's only
 | `2a335259c` (#33063) added `fattn_indexed_bias` | **31/65** pass `fattn_indexed_bias{}` and decline when indexed bias is active |
 | `a38695013` (#28898) weight-scale refactor & `bool` matmul dispatch | **15** ported to `w_scales`; **36/71** updated return paths and `!scale_fold` guards |
 | `7b74cb92d` (#28841) in-place recurrent/conv state views | **87** supports both direct `VIEW` state reads and snapshot `GET_ROWS` gathers |
-| `caea914e9` multi-dimensional non-contiguous `CONCAT` | **04** keeps the flat 1-launch kernel gated to `ne2 == 1 && ne3 == 1` |
+| `caea914e9` multi-dimensional non-contiguous `CONCAT` | **04** kept the flat 1-launch kernel gated to `ne2 == 1 && ne3 == 1` (later absorbed by `ff37ac728` at `7a7142b20`) |
 
 ### What `v1.1.0` moved, and what it cost the set
 
@@ -265,6 +276,11 @@ was ever tagged or released against the retired file, its retirement is recorded
 above and in 49's entry, and the gap would have explained an event with no history
 of its own.
 
+**04 `concat-non-cont-flat` was absorbed upstream at `7a7142b20` (`ff37ac728`, #33389).** Upstream
+added `concat_non_cont_flat` in `concat.cu` for small-`ne[0]` non-contiguous `CONCAT`
+(`dst->ne[0] <= CUDA_CONCAT_BLOCK_SIZE / 2`), covering the `ne0 = 4..8`, `ne1 = 8192` delta-net
+conv-state concat that 04 existed to flatten (18.0 -> 4.7 µs in our measurement).
+
 Every patch carries its full reasoning — including the measurements that
 justify it and the alternatives that were tried and rejected — in the comments
 it adds to the source. This page is the index. Patches 32–51 are the exception:
@@ -317,7 +333,9 @@ real workload. Turing and later and GCN keep upstream values.
 At `v0.8.0`, upstream `2744e48d1` made `calc_rows_per_block()` take the tensor type and gave five
 low-bit types two rows. This patch re-anchors onto that signature and keeps four for every GENERIC
 type - the value the sweep above measured - rather than adopting a type list that was not measured
-on Pascal.
+on Pascal. At `7a7142b20` (`509468d5a`, #25479), upstream split DP4A Pascal (`sm_61`/`62`) into
+`MMVQ_PARAMETERS_PASCAL_DP4A`; the re-anchored branch preserves that table while keeping `GENERIC`
+(`sm_60`) at four rows.
 
 ### 05 · `mmvf-f32-pascal` — `pre-Turing`
 
@@ -361,7 +379,9 @@ rows are iterated by the same threads, so the idle ones stay idle.
 At `v0.8.0` upstream made `small_k` carry a warp count (`bool` → `int`, 0 = table value) and raised
 `VDR` to 2 for the low-bit types, so `blocks_per_iter_1warp` doubles for them and `need` shrinks
 accordingly; the predicate is unchanged. `calc_rows_per_block()` also gained a `type` parameter,
-which the re-anchored hunks carry.
+which the re-anchored hunks carry. At `7a7142b20` (`509468d5a`, #25479), `calc_nwarps` keeps the
+`small_k` warp override scoped to `MMVQ_PARAMETERS_GENERIC` (`sm_60`) so `MMVQ_PARAMETERS_PASCAL_DP4A`
+keeps upstream's 2-warp single-token tuning.
 
 Only 1, 2 and 4 warps are instantiated, so a K that needs three of the four gets
 two and each thread accumulates two terms instead of one. That is the same set
@@ -760,17 +780,6 @@ this patch is written to. Full method and limits:
 [`v0.6.0-p100x2-cublas-algo.md`](../benchmarks/results/v0.6.0-p100x2-cublas-algo.md).
 
 ## Architecture-independent CUDA
-
-### 04 · `concat-non-cont-flat` — `CUDA`
-
-The non-contiguous concat kernel maps one block to each `(i1, i2, i3)` and
-loops `i0` over `blockDim.x`, so only `min(ne0, 256)` threads work. Delta-net's
-conv-state concat is `ne0 = 4..8` with `ne1 = 8192`: 2.1M threads to move 32k
-elements, 128 KiB in 33 µs — 4 GB/s on a 732 GB/s card.
-
-One thread per output element: **18.0 → 4.7 µs** at the real shape, 1.8% of
-decode GPU time. (The 33 µs above is the same kernel measured in isolation; 128
-KiB is the `ne0 = 4` end of the range, 224 KiB the `ne0 = 8` end.)
 
 ### 10 · `mmvq-q8-1-activation-cache` — `CUDA`
 
@@ -1458,7 +1467,8 @@ state. Live, free when it does not apply, not a headline. See `docs/results.md`,
 Merged with upstream's two-arena retention of the previous graph (`gf_res_prev`
 is now a `std::array`, and `gf_res_prev_active` marks the arena holding the main
 scheduler's current allocation). Decode through a slot does not rewrite
-`gf_res_prev_active`.
+`gf_res_prev_active`. At `7a7142b20` (`808d1fed5`, #33280), `output_embd_spans`
+uses `sched_active()` and both encode/decode extraction paths route `t_embd_span`.
 
 | Slots | True reuse (hits / 1000 graphs) | Dense A/B | VRAM |
 |---:|---:|---|---:|

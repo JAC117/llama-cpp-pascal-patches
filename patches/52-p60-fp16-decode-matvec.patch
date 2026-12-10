@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/common.cuh b/ggml/src/ggml-cuda/common.cuh
-index 3b49277c2..3add5867f 100644
+index 8674ed8..47d8d38 100644
 --- a/ggml/src/ggml-cuda/common.cuh
 +++ b/ggml/src/ggml-cuda/common.cuh
-@@ -1464,12 +1464,27 @@ struct ggml_backend_cuda_context {
+@@ -1502,12 +1502,27 @@ struct ggml_backend_cuda_context {
          gdn_rows_src = nullptr;
      }
  
@@ -30,7 +30,7 @@ index 3b49277c2..3add5867f 100644
      }
  
      void q8_1_cache_free() {
-@@ -1478,6 +1493,11 @@ struct ggml_backend_cuda_context {
+@@ -1516,6 +1531,11 @@ struct ggml_backend_cuda_context {
              q8_1_cache_mem = nullptr;
              q8_1_cache_cap = 0;
          }
@@ -44,7 +44,7 @@ index 3b49277c2..3add5867f 100644
  
 diff --git a/ggml/src/ggml-cuda/mmvq-p60.cu b/ggml/src/ggml-cuda/mmvq-p60.cu
 new file mode 100644
-index 000000000..58d417fb4
+index 0000000..58d417f
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/mmvq-p60.cu
 @@ -0,0 +1,616 @@
@@ -666,7 +666,7 @@ index 000000000..58d417fb4
 +}
 diff --git a/ggml/src/ggml-cuda/mmvq-p60.cuh b/ggml/src/ggml-cuda/mmvq-p60.cuh
 new file mode 100644
-index 000000000..10948a96e
+index 0000000..10948a9
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/mmvq-p60.cuh
 @@ -0,0 +1,13 @@
@@ -684,7 +684,7 @@ index 000000000..10948a96e
 +// Returns false (and does nothing) if not applicable. GGML_CUDA_P60_FUSE_NORM=0 disables it.
 +bool ggml_cuda_p60_rms_norm_mul(ggml_backend_cuda_context & ctx, const ggml_tensor * rms_norm, ggml_tensor * mul_tensor);
 diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
-index 993321afd..d50f4d268 100644
+index 7ef7dc0..c441196 100644
 --- a/ggml/src/ggml-cuda/mmvq.cu
 +++ b/ggml/src/ggml-cuda/mmvq.cu
 @@ -1,5 +1,6 @@
@@ -694,7 +694,7 @@ index 993321afd..d50f4d268 100644
  #include "quantize.cuh"
  #include "unary.cuh"
  #include "vecdotq.cuh"
-@@ -1702,6 +1703,10 @@ void ggml_cuda_mul_mat_vec_q(
+@@ -1713,6 +1714,10 @@ void ggml_cuda_mul_mat_vec_q(
      GGML_ASSERT(        dst->type  == GGML_TYPE_F32);
      GGML_ASSERT(!ids || ids->type  == GGML_TYPE_I32); // Optional, used for batched GGML_MUL_MAT_ID.
  
@@ -706,7 +706,7 @@ index 993321afd..d50f4d268 100644
  
      cudaStream_t stream = ctx.stream();
 diff --git a/ggml/src/ggml-cuda/norm.cu b/ggml/src/ggml-cuda/norm.cu
-index 328e90ec8..c9dcf4819 100644
+index ea0ece3..d5a6881 100644
 --- a/ggml/src/ggml-cuda/norm.cu
 +++ b/ggml/src/ggml-cuda/norm.cu
 @@ -1,5 +1,6 @@
@@ -728,10 +728,10 @@ index 328e90ec8..c9dcf4819 100644
      float eps = 0.0f;
  
 diff --git a/tests/test-backend-ops.cpp b/tests/test-backend-ops.cpp
-index 0d0d020fe..04de844f6 100644
+index ee481f5..d5af37f 100644
 --- a/tests/test-backend-ops.cpp
 +++ b/tests/test-backend-ops.cpp
-@@ -7079,6 +7079,83 @@ struct test_mul_mat_id_w4a4 : public test_mul_mat_id {
+@@ -7164,6 +7164,83 @@ struct test_mul_mat_id_w4a4 : public test_mul_mat_id {
      }
  };
  
@@ -815,7 +815,7 @@ index 0d0d020fe..04de844f6 100644
  // GGML_OP_MUL_MAT_ID + GGML_OP_ADD or GGML_OP_MUL
  struct test_mul_mat_id_fusion : public test_case {
      const ggml_type type_a;
-@@ -13583,6 +13660,16 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
+@@ -13908,6 +13985,16 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
      test_cases.emplace_back(new test_mul_mat_id(GGML_TYPE_F16, GGML_TYPE_F32, 160, 8, true, 4096, 32, 7168));
  #endif
  

@@ -1,5 +1,5 @@
 diff --git a/src/llama-sampler.cpp b/src/llama-sampler.cpp
-index d8cd441a5..852678261 100644
+index d8cd441..8526782 100644
 --- a/src/llama-sampler.cpp
 +++ b/src/llama-sampler.cpp
 @@ -2927,7 +2927,48 @@ static void llama_sampler_penalties_apply(struct llama_sampler * smpl, llama_tok

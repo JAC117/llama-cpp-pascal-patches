@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/common.cuh b/ggml/src/ggml-cuda/common.cuh
-index 3add5867f..65ff7ccd1 100644
+index 47d8d38..a60f749 100644
 --- a/ggml/src/ggml-cuda/common.cuh
 +++ b/ggml/src/ggml-cuda/common.cuh
-@@ -1464,15 +1464,20 @@ struct ggml_backend_cuda_context {
+@@ -1502,15 +1502,20 @@ struct ggml_backend_cuda_context {
          gdn_rows_src = nullptr;
      }
  
@@ -32,7 +32,7 @@ index 3add5867f..65ff7ccd1 100644
  
      // Forget the key, keep the buffer.  Called at the top of every graph computation.
      void q8_1_cache_clear() {
-@@ -1481,10 +1486,12 @@ struct ggml_backend_cuda_context {
+@@ -1519,10 +1524,12 @@ struct ggml_backend_cuda_context {
          q8_1_cache_stream = nullptr;
          q8_1_cache_size   = 0;
  
@@ -49,7 +49,7 @@ index 3add5867f..65ff7ccd1 100644
      }
  
      void q8_1_cache_free() {
-@@ -1493,10 +1500,12 @@ struct ggml_backend_cuda_context {
+@@ -1531,10 +1538,12 @@ struct ggml_backend_cuda_context {
              q8_1_cache_mem = nullptr;
              q8_1_cache_cap = 0;
          }
@@ -67,7 +67,7 @@ index 3add5867f..65ff7ccd1 100644
          q8_1_cache_clear();
      }
 diff --git a/ggml/src/ggml-cuda/mmvq-p60.cu b/ggml/src/ggml-cuda/mmvq-p60.cu
-index 58d417fb4..46961cf4b 100644
+index 58d417f..46961cf 100644
 --- a/ggml/src/ggml-cuda/mmvq-p60.cu
 +++ b/ggml/src/ggml-cuda/mmvq-p60.cu
 @@ -1,4 +1,5 @@
@@ -349,7 +349,7 @@ index 58d417fb4..46961cf4b 100644
      return true;
  }
 diff --git a/ggml/src/ggml-cuda/mmvq-p60.cuh b/ggml/src/ggml-cuda/mmvq-p60.cuh
-index 10948a96e..cf1018e21 100644
+index 10948a9..cf1018e 100644
 --- a/ggml/src/ggml-cuda/mmvq-p60.cuh
 +++ b/ggml/src/ggml-cuda/mmvq-p60.cuh
 @@ -11,3 +11,7 @@ bool ggml_cuda_mmvq_p60(ggml_backend_cuda_context & ctx,
@@ -361,7 +361,7 @@ index 10948a96e..cf1018e21 100644
 +// Returns false (and does nothing) if not applicable. GGML_CUDA_P60_FUSE_GLU=0 disables it.
 +bool ggml_cuda_p60_swiglu(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
 diff --git a/ggml/src/ggml-cuda/unary.cu b/ggml/src/ggml-cuda/unary.cu
-index 64a00549b..e3d7b9593 100644
+index e65d865..b87a6dd 100644
 --- a/ggml/src/ggml-cuda/unary.cu
 +++ b/ggml/src/ggml-cuda/unary.cu
 @@ -1,4 +1,5 @@
@@ -370,7 +370,7 @@ index 64a00549b..e3d7b9593 100644
  #include "convert.cuh"
  
  static __device__ __forceinline__ float op_abs(float x) {
-@@ -399,6 +400,9 @@ void ggml_cuda_op_geglu(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
+@@ -415,6 +416,9 @@ void ggml_cuda_op_geglu(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
  }
  
  void ggml_cuda_op_swiglu(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
@@ -381,10 +381,10 @@ index 64a00549b..e3d7b9593 100644
  }
  
 diff --git a/tests/test-backend-ops.cpp b/tests/test-backend-ops.cpp
-index 04de844f6..04b67d0aa 100644
+index d5af37f..a4da039 100644
 --- a/tests/test-backend-ops.cpp
 +++ b/tests/test-backend-ops.cpp
-@@ -7079,6 +7079,58 @@ struct test_mul_mat_id_w4a4 : public test_mul_mat_id {
+@@ -7164,6 +7164,58 @@ struct test_mul_mat_id_w4a4 : public test_mul_mat_id {
      }
  };
  
@@ -443,7 +443,7 @@ index 04de844f6..04b67d0aa 100644
  // RMS_NORM * weight feeding a matmul: on sm_60 with GGML_CUDA_P60_MMVQ=1 the fused norm also fills the
  // mmvq-p60 activation cache, and the matmul reads it from there (MUL_MAT_ID through a reshape view)
  struct test_p60_norm_matmul : public test_case {
-@@ -13660,6 +13712,13 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
+@@ -13985,6 +14037,13 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
      test_cases.emplace_back(new test_mul_mat_id(GGML_TYPE_F16, GGML_TYPE_F32, 160, 8, true, 4096, 32, 7168));
  #endif
  

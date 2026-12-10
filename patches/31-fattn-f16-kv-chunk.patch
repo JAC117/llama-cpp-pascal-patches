@@ -1,5 +1,5 @@
 diff --git a/ggml/src/ggml-cuda/fattn-common.cuh b/ggml/src/ggml-cuda/fattn-common.cuh
-index c9f212f..6ef12e0 100644
+index b54802f..ae9789f 100644
 --- a/ggml/src/ggml-cuda/fattn-common.cuh
 +++ b/ggml/src/ggml-cuda/fattn-common.cuh
 @@ -81,8 +81,39 @@ struct ggml_cuda_flash_attn_ext_f16_extra_data {
@@ -158,7 +158,7 @@ index c9f212f..6ef12e0 100644
 +    // Sparse-fa (DSV4/GLM) compacts the mask to a KV subset before the kernel runs; the mma
 +    // kernel (stream-k) and unified-KV (kv_rows) are not chunked either, so f16_extra must be
 +    // sized for the full KV cache to match the non-chunked conversion below.
-+    const int64_t kv_chunk = (stream_k || use_sparse || kv_rows != nullptr || has_bias) ? INT64_MAX : ggml_cuda_flash_attn_ext_f16_kv_chunk();
++    const int64_t kv_chunk = (stream_k || use_sparse || kv_rows != nullptr || bias_indexed) ? INT64_MAX : ggml_cuda_flash_attn_ext_f16_kv_chunk();
 +
      const ggml_cuda_flash_attn_ext_f16_extra_data f16_extra =
 -        ggml_cuda_flash_attn_ext_get_f16_extra_data(KQV, need_f16_K, need_f16_V);
@@ -175,14 +175,14 @@ index c9f212f..6ef12e0 100644
 +    const bool    convert_V = need_f16_V && V->type != GGML_TYPE_F16;
 +    // kv_rows (unified KV, #29510) reads K/V through a row list, so the column extent cannot be capped
 +    // there; the chunk path stays on the plain K->ne[1] form, which is what n_kv_cols equals then.
-+    const bool    chunked   = !kv_rows && !has_bias && (convert_K || convert_V) && n_kv_cols > kv_chunk;
++    const bool    chunked   = !kv_rows && !bias_indexed && (convert_K || convert_V) && n_kv_cols > kv_chunk;
 +    const int64_t ne11      = chunked ? kv_chunk : n_kv_cols;
 +
 +    if (!chunked && convert_K) {
          const size_t bs = ggml_blck_size(K->type);
          const size_t ts = ggml_type_size(K->type);
  
-@@ -1394,7 +1520,7 @@ void launch_fattn(
+@@ -1402,7 +1528,7 @@ void launch_fattn(
          K_data = (char *) K_f16;
      }
  
@@ -191,7 +191,7 @@ index c9f212f..6ef12e0 100644
          if (V_is_K_view) {
              V_data = K_data;
              nb21   = nb11;
-@@ -1474,10 +1600,12 @@ void launch_fattn(
+@@ -1489,10 +1615,12 @@ void launch_fattn(
          const int iter_k = n_kv_cols / FATTN_KQ_STRIDE;
  
          KV_max.alloc(ne_KV_max);
@@ -208,7 +208,7 @@ index c9f212f..6ef12e0 100644
      }
  
      // K/V are shared by all slices when read through kv_rows
-@@ -1492,7 +1620,7 @@ void launch_fattn(
+@@ -1507,7 +1635,7 @@ void launch_fattn(
      GGML_ASSERT(max_blocks_per_sm > 0);
      int parallel_blocks = max_blocks_per_sm;
  
@@ -217,7 +217,7 @@ index c9f212f..6ef12e0 100644
      const int ntiles_KV = (n_kv + nbatch_fa - 1) / nbatch_fa; // Max. number of parallel blocks limited by KV cache length.
  
      dim3 blocks_num;
-@@ -1568,6 +1696,10 @@ void launch_fattn(
+@@ -1583,6 +1711,10 @@ void launch_fattn(
              }
          }
  
@@ -228,7 +228,7 @@ index c9f212f..6ef12e0 100644
          blocks_num.x = ntiles_x;
          blocks_num.y = parallel_blocks;
          blocks_num.z = ntiles_z_gqa*K->ne[2]*Q->ne[3];
-@@ -1601,6 +1733,122 @@ void launch_fattn(
+@@ -1616,6 +1748,122 @@ void launch_fattn(
  
      GGML_ASSERT(block_dim.x % warp_size == 0);
  
@@ -331,7 +331,7 @@ index c9f212f..6ef12e0 100644
 +                mask ? int32_t(mask->nb[1] / sizeof(half)) : 0,
 +                mask ? int64_t(mask->nb[2] / sizeof(half)) : 0,
 +                mask ? int64_t(mask->nb[3] / sizeof(half)) : 0,
-+                fattn_indexed_bias{}
++                fattn_bias_indexed{}
 +            );
 +            CUDA_CHECK(cudaGetLastError());
 +
@@ -352,10 +352,10 @@ index c9f212f..6ef12e0 100644
      ggml_cuda_kernel_launch(fattn_kernel, launch_params,
          (const float2 *) Q->data,
 diff --git a/ggml/src/ggml-cuda/fattn.cu b/ggml/src/ggml-cuda/fattn.cu
-index b1afc33..2f85345 100644
+index f19ed62..e876fc7 100644
 --- a/ggml/src/ggml-cuda/fattn.cu
 +++ b/ggml/src/ggml-cuda/fattn.cu
-@@ -829,8 +829,10 @@ size_t ggml_cuda_flash_attn_ext_get_alloc_size(int device, const ggml_tensor * d
+@@ -913,8 +913,10 @@ size_t ggml_cuda_flash_attn_ext_get_alloc_size(int device, const ggml_tensor * d
              break;
      }
  
