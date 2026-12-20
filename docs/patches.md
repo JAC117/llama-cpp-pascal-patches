@@ -5,10 +5,35 @@ adopted from the junkgpulab fork (90-92), a build-hygiene cleanup (93), and Wind
 portability (94); the application order is the file numbering. Order matters: several touch the same files,
 and later ones build on earlier ones. The tag is recorded once, in the top-level README.
 
-**This branch targets llama.cpp `master` (`7a7142b20`)** - all **80 patches** (`01` through `94`, `04` retired) are
-regenerated against `7a7142b20f012d06e9a351e3ab0bc9b6553b9475` and verified in numeric order at zero fuzz
-and zero offset (`patch -p1 -F0`, 60 files touched). The knob sweep (`benchmarks/knob-sweep.sh`) resolves 75 of 76
-environment variables; its only miss is `GGML_CUDA_P60_MEGA_GRAPHS`, introduced by 85 and deleted by 86 in the same set.
+**This branch targets llama.cpp `master` (`3e09b6332`)** - all **80 patches** (`01` through `94`, `04` retired) are
+regenerated against `3e09b6332076c062356d4fd3201247cb2d2b8d7d` and verified in numeric order at zero fuzz
+and zero offset (`patch -p1 -F0`, 63 files touched). The clean-room tree is byte-identical to the one-commit-per-patch
+branch it was cut from, and that tree compiles for `sm_60` with CUDA 12.8 (no GPU was available, so nothing was run).
+The knob sweep (`benchmarks/knob-sweep.sh`) resolves 75 of 76 environment variables; its only miss is
+`GGML_CUDA_P60_MEGA_GRAPHS`, introduced by 85 and deleted by 86 in the same set.
+
+### What `master` (`3e09b6332`) moved past `7a7142b20`
+
+| upstream change | what it did to the set |
+|---|---|
+| `ca230f755` (#34725) split `common.cuh` into `common-{arch,context,launch,reduce,fastdiv,math,float}.cuh` | context-struct members of **10/24/25/52/53/57/63/77/85/86/90/91** moved to `common-context.cuh`, **01** to `common-math.cuh`; the headers the set creates (**12/52/63/67/78/90/91**) include the split headers instead of `common.cuh`; **16** includes `common-fastdiv.cuh` |
+| `6b6061a68` (#34513) moved `ggml_cuda_mul_mat{,_id}` and the cuBLAS paths to `mm.cu`, compiled the FA mask/combine kernels | **35/36/51/63/71** re-targeted to `mm.cu` (51 reads `cc` from `ctx.device`); **31** hand-ported onto `launch_fattn_mask_to_KV_max` |
+| `ef5421c58` (#35075) split `test-backend-ops.cpp` per op group | the whole-graph tests of **52/53/54** moved to `tests/test-backend-ops/fusion.cpp` |
+| `8d406b03c` (#34122) RMS_NORM*w writes the q8_1 rows its matmuls read | **10**'s cache runs only when upstream's lookup misses; **19** merged into the same kernel, pre-add and q8_1 output asserted exclusive; **52**'s norm hook runs first and publishes no rows, so MMVQ quantizes (55 still fills 10's cache there) |
+| `4f9c6e7bf` (#33868) GDN prologue + conv-state fusion; `3f4c934b9` (#34215) BF16 q/k/v | **23** only folds beta where upstream's prologue does not apply (retirement candidate); **23/24/72** merged into the kernel templated on q/k/v type; **72**'s chunk kernel F32-only and never on a prologue launch; **57** keeps its plan (63/83 build on it) |
+| `8142a9c76` (#33019) small-k MMVQ splits the gate reads | **09** keeps its warp count, takes the `<=` trigger; the gate loop now also runs for 09's 1/2-warp variants (bit-identical, unmeasured) |
+| `775593b4b` (#31512) TQ1_0/TQ2_0; `10e2aca03` (#34732) RDNA2 rows | **02/09/35** re-anchored; **90**'s adopted body declines TQ types |
+| `77e37107f` (#33024) BF16 MUL_MAT result; `96ffc6887` (#33381) BF16 residual in MMVQ | P60/`sm_60` MMVQ shortcuts decline a BF16 result; **90** gets `ggml_cuda_mmvq_p100_body_supports` (F32 result and biases, no TQ); **35**'s wide MoE variant added for both dst types |
+| `2ce91a907` (#34398) scheduler grows in place; `759d43c1e` (#33256) per-split host weight copies | **21**'s invariant now comes from `set_graph_size`; **33** matches weights by input index against the split's own copy (it never fired before the port); **47** counts a host weight as new per split |
+| `d316259b1` (#34202) draft context shares target compute buffers; `f8b2ea0be` (#33473) MoE cache borrows the compute buffer | **22**: main path checks `ggml_backend_sched_can_reuse`, slots off while the borrow is active, `borrow_invalidate` when the main allocation fails |
+| `d27064223` (#33618) id -1 slots skipped in MUL_MAT_ID | **71** passes its dst to `ggml_cuda_launch_mm_ids_helper` and offsets its expert bounds by the skipped slots |
+| `fe1563f36` (#31234) tile FA reads q4_0/q8_0 K/V | **31**'s measured case (q4_0 KV) no longer converts on `sm_60`; 31 still bounds the buffer for other quantized KV types |
+
+Found in the `7a7142b20` set and fixed here: **57** leaked merge-conflict markers and a stray `ggml_cuda_try_fuse` line
+(63/83 removed them, so only the full set compiled; 57/63/67/83 re-cut, full tree unchanged); **72** passed undefined
+`s_ids`/`s_row` until 83; **77** let a decode-slot hit reuse a position-dependent graph in exact mode; **22**'s slot logs
+printed a literal `\n`; **31/65** used the deprecated `ggml_flash_attn_ext_has_indexed_bias`; **49**'s pre-Volta
+spin-backoff constant was file-scope, so the Volta+ passes of a `60;86` build warned `#177-D` (now local to its branch).
 
 ### What `master` (`7a7142b20`) moved past `16f090f92`
 
@@ -393,6 +418,11 @@ the per-lane term sets are unchanged, so those stay bit-identical -- the
 predicate is `need`, not the launched warp count, which is 2 for `need` 2 and 3
 alike.
 
+At `3e09b6332` upstream's small-k path also reads the gate weights in a separate loop (`8142a9c76`), keyed on `small_k`
+being non-zero. With this patch that loop now runs for the 1- and 2-warp variants on `sm_60` too: the same additions into
+`tmp_gate` in the same order, so bit-identical, with throughput unmeasured. Other GENERIC devices (Maxwell, Ampere and
+newer) still get `small_k = 0` and therefore not upstream's split loop.
+
 ### 12 · `mmvq-f16-sm60` — `sm_60`
 
 A Q4_1 GEMV built on HFMA2, the largest patch here. Per issue slot HFMA2 is
@@ -498,6 +528,12 @@ a prefill test preceded the decode test in the same process vanished with
 layout-dependent fusion decision described in benchmarking.md, not the kernel.
 
 ---
+
+At `3e09b6332` the tile kernel reads q4_0/q4_0 and q8_0/q8_0 K/V itself (`fe1563f36`) on GPUs without Turing tensor
+cores, so on `sm_60` those caches take no F16 conversion buffer at all - including the q4_0 KV measured above, which this
+patch no longer affects. It still bounds the buffer for the other quantized KV types. Hand-ported onto upstream's
+compiled `launch_fattn_mask_to_KV_max`, with sparse FA excluded from chunking. Not new, noted: the alloc-size path does not
+exclude sparse FA while the launch path does; the sparse tile path is HIP-only, so CUDA builds cannot hit the mismatch.
 
 ### 40 · `mmq-iq4-nl-threads` — `no DP4A`
 
@@ -1339,6 +1375,13 @@ Node-preserving: gdn also writes the folded node's dst, so no use-count
 analysis is needed and the result is bit-identical.
 Kill switch: `GGML_CUDA_DISABLE_FUSE_GDN_BETA`.
 
+At `3e09b6332` upstream folds the same sigmoid, together with the q/k norms and the gate, into `gated_delta_net`
+(`4f9c6e7bf`) when the whole chain and the state stores fuse. That match starts at the q `RMS_NORM`, before this patch's
+`SIGMOID` node, so upstream's fusion wins wherever it applies and this patch only folds beta where it does not. Both use
+the `op_sigmoid` expression, so the output does not depend on which one fires. **Retirement candidate**: on the
+Qwen3.5/3.6 shapes upstream's prologue should cover most of what this patch did, but how often each one fires on a P100
+has not been measured.
+
 ### 24 · `fuse-gdn-state-gather` — `CUDA`
 
 The SSM state `GET_ROWS` (a 2 MiB gather) folded into `gated_delta_net`.
@@ -1526,6 +1569,14 @@ changing at 5 and above.
 
 ---
 
+At `3e09b6332`: the main path's reuse test also requires `ggml_backend_sched_can_reuse` (draft and target contexts may
+share compute buffers, `d316259b1`), and a slot hit checks it on the slot's own scheduler. The slots switch themselves off
+while the MoE cache borrows the compute buffer (`f8b2ea0be`): the borrowed banks are tensors of each small-ubatch graph
+and keep their contents only because every such graph places them at the same address in the main scheduler's buffer,
+so a slot would hold a second, unfilled copy. The two slot log lines printed a literal `\n`; fixed. Not new, noted: the
+slot schedulers get neither `sched_copy_experts` nor the realloc callback, so on a slot a host expert tensor is copied
+whole - slower, not wrong.
+
 ### 32 · `sched-split-prefetch` — `host`
 
 When a graph alternates GPU and CPU splits, the GPU sits idle through every CPU
@@ -1589,6 +1640,9 @@ VRAM does not grow. The peak while filling a 262k context *fell*, 15,231 →
 14,009 MiB: the prefetch replaces a partial-copy path that synchronized the
 device to read `ids` on every split.
 
+At `3e09b6332` a host weight read by a GPU split has a copy of its own in each split (`759d43c1e`). The port matches
+the offloaded weight by input index against `ggml_backend_sched_split_input_copy` and skips inputs the split does not copy;
+comparing against `tensor_copy(...)`, as before, would have found nothing and left the prefetch silently off.
 
 ### 47 · `sched-split-inputs-cap` — `host`
 
@@ -1898,6 +1952,11 @@ same case, same `rc=134`. Logits reproducibility: see `benchmarks/results/` (inh
 were still missing: their `mmvq-f16.cu` Q6_K verify path, which 91 restores, and their vdr-4 Q6_K dot, which
 92 adds. With both, this branch measures ahead of the fork rather than behind it — see 92's "Closed, and
 ahead". Raw rows: `benchmarks/results/b12211-quality-gate/`.
+
+At `3e09b6332` MMVQ can write a BF16 result, read a BF16 residual bias (`77e37107f`, `96ffc6887`), and has TQ1_0/TQ2_0
+kernels (`775593b4b`). The adopted body asserts an F32 result and bias and aborts on the ternary types, so the three entry
+points now dispatch to it only through `ggml_cuda_mmvq_p100_body_supports` / `_supports_type`; everything else runs
+`mmvq.cu`. Upstream's producer-written q8_1 rows (`8d406b03c`) are not used by the body.
 
 ### 91 · `mmvq-f16-verify` — `sm_60` — **candidate, this branch only; needs 90**
 

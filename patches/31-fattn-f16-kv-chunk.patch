@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/fattn-common.cuh b/ggml/src/ggml-cuda/fattn-common.cuh
-index b54802f..ae9789f 100644
+index 6c1ec0b..17ca5c2 100644
 --- a/ggml/src/ggml-cuda/fattn-common.cuh
 +++ b/ggml/src/ggml-cuda/fattn-common.cuh
-@@ -81,8 +81,39 @@ struct ggml_cuda_flash_attn_ext_f16_extra_data {
+@@ -85,8 +85,39 @@ struct ggml_cuda_flash_attn_ext_f16_extra_data {
      uintptr_t end;
  };
  
@@ -43,7 +43,7 @@ index b54802f..ae9789f 100644
      GGML_ASSERT(dst->op == GGML_OP_FLASH_ATTN_EXT);
  
      const ggml_tensor * K = dst->src[1];
-@@ -99,7 +130,7 @@ static inline ggml_cuda_flash_attn_ext_f16_extra_data ggml_cuda_flash_attn_ext_g
+@@ -103,7 +134,7 @@ static inline ggml_cuda_flash_attn_ext_f16_extra_data ggml_cuda_flash_attn_ext_g
      if (need_f16_K && K->type != GGML_TYPE_F16) {
          data.end = GGML_PAD(data.end, 128);
          data.K   = data.end;
@@ -52,7 +52,7 @@ index b54802f..ae9789f 100644
      }
  
      if (need_f16_V && V->type != GGML_TYPE_F16) {
-@@ -108,7 +139,7 @@ static inline ggml_cuda_flash_attn_ext_f16_extra_data ggml_cuda_flash_attn_ext_g
+@@ -112,7 +143,7 @@ static inline ggml_cuda_flash_attn_ext_f16_extra_data ggml_cuda_flash_attn_ext_g
          } else {
              data.end = GGML_PAD(data.end, 128);
              data.V   = data.end;
@@ -61,9 +61,9 @@ index b54802f..ae9789f 100644
          }
      }
  
-@@ -1305,6 +1336,89 @@ static __global__ void flash_attn_combine_results(
-     dst[tid] = fattn_normalize(VKQ_numerator, VKQ_denominator);
- }
+@@ -746,6 +777,89 @@ void launch_fattn_mask_to_KV_max(const ggml_cuda_kernel_launch_params & params,
+ template <int DV>
+ void launch_fattn_combine_results(const ggml_cuda_kernel_launch_params & params, const float * parts, const float2 * meta, float * dst, int parallel_blocks);
  
 +// Merge the parallel-block partials of one KV chunk into the running (unnormalized VKQ, KQ max, KQ sum)
 +// accumulator; the last chunk writes the normalized result. Same math as flash_attn_combine_results.
@@ -151,7 +151,7 @@ index b54802f..ae9789f 100644
  template <int DV, int ncols1, int ncols2, typename T_K_stride, typename T_V_stride>
  void launch_fattn(
      ggml_backend_cuda_context & ctx, ggml_tensor * dst, fattn_kernel_t fattn_kernel,
-@@ -1349,8 +1463,13 @@ void launch_fattn(
+@@ -790,8 +904,13 @@ void launch_fattn(
      const int cc  = ggml_cuda_info().devices[id].cc;
      const int nsm = ggml_cuda_info().devices[id].nsm;
  
@@ -166,23 +166,24 @@ index b54802f..ae9789f 100644
  
      ggml_cuda_pool_alloc<int>    KV_max(pool);
      ggml_cuda_pool_alloc<float>  dst_tmp(pool);
-@@ -1366,7 +1485,14 @@ void launch_fattn(
-     size_t nb22 = V->nb[2];
-     size_t nb23 = V->nb[3];
+@@ -826,7 +945,15 @@ void launch_fattn(
+     const int32_t * rows   = kv_rows ? (const int32_t *) kv_rows->data : use_sparse ? KV_max.ptr : nullptr;
+     const int64_t   n_rows = kv_rows ? ggml_nelements(kv_rows) : use_sparse ? int64_t(n_kv_max)*int64_t(n_lists) : 0;
  
 -    if (need_f16_K && K->type != GGML_TYPE_F16) {
 +    const bool    convert_K = need_f16_K && K->type != GGML_TYPE_F16;
 +    const bool    convert_V = need_f16_V && V->type != GGML_TYPE_F16;
 +    // kv_rows (unified KV, #29510) reads K/V through a row list, so the column extent cannot be capped
 +    // there; the chunk path stays on the plain K->ne[1] form, which is what n_kv_cols equals then.
-+    const bool    chunked   = !kv_rows && !bias_indexed && (convert_K || convert_V) && n_kv_cols > kv_chunk;
++    // Sparse-fa compacts the mask first and is excluded the same way (kv_chunk is INT64_MAX for it).
++    const bool    chunked   = !kv_rows && !bias_indexed && !use_sparse && (convert_K || convert_V) && n_kv_cols > kv_chunk;
 +    const int64_t ne11      = chunked ? kv_chunk : n_kv_cols;
 +
 +    if (!chunked && convert_K) {
          const size_t bs = ggml_blck_size(K->type);
          const size_t ts = ggml_type_size(K->type);
  
-@@ -1402,7 +1528,7 @@ void launch_fattn(
+@@ -861,7 +988,7 @@ void launch_fattn(
          K_data = (char *) K_f16;
      }
  
@@ -191,24 +192,24 @@ index b54802f..ae9789f 100644
          if (V_is_K_view) {
              V_data = K_data;
              nb21   = nb11;
-@@ -1489,10 +1615,12 @@ void launch_fattn(
+@@ -933,10 +1060,12 @@ void launch_fattn(
          const int iter_k = n_kv_cols / FATTN_KQ_STRIDE;
  
          KV_max.alloc(ne_KV_max);
 -        ggml_cuda_kernel_launch_params launch_params = ggml_cuda_kernel_launch_params(blocks_num_KV_max, block_dim_KV_max, 0, main_stream);
--        ggml_cuda_kernel_launch(flash_attn_mask_to_KV_max<ncols1>, launch_params,
--            (const half2 *) mask->data, KV_max.ptr, iter_k, s31, s33);
+-        launch_fattn_mask_to_KV_max<ncols1>(launch_params,
+-            (const half2 *) mask->data, KV_max.ptr, iter_k, s31, init_fastdiv_values(mask->ne[3]), s33);
 -        CUDA_CHECK(cudaGetLastError());
 +        if (!chunked) {
 +            ggml_cuda_kernel_launch_params launch_params = ggml_cuda_kernel_launch_params(blocks_num_KV_max, block_dim_KV_max, 0, main_stream);
-+            ggml_cuda_kernel_launch(flash_attn_mask_to_KV_max<ncols1>, launch_params,
-+                (const half2 *) mask->data, KV_max.ptr, iter_k, s31, s33);
++            launch_fattn_mask_to_KV_max<ncols1>(launch_params,
++                (const half2 *) mask->data, KV_max.ptr, iter_k, s31, init_fastdiv_values(mask->ne[3]), s33);
 +            CUDA_CHECK(cudaGetLastError());
 +        }
      }
  
      // K/V are shared by all slices when read through kv_rows
-@@ -1507,7 +1635,7 @@ void launch_fattn(
+@@ -951,7 +1080,7 @@ void launch_fattn(
      GGML_ASSERT(max_blocks_per_sm > 0);
      int parallel_blocks = max_blocks_per_sm;
  
@@ -217,7 +218,7 @@ index b54802f..ae9789f 100644
      const int ntiles_KV = (n_kv + nbatch_fa - 1) / nbatch_fa; // Max. number of parallel blocks limited by KV cache length.
  
      dim3 blocks_num;
-@@ -1583,6 +1711,10 @@ void launch_fattn(
+@@ -1027,6 +1156,10 @@ void launch_fattn(
              }
          }
  
@@ -228,7 +229,7 @@ index b54802f..ae9789f 100644
          blocks_num.x = ntiles_x;
          blocks_num.y = parallel_blocks;
          blocks_num.z = ntiles_z_gqa*K->ne[2]*Q->ne[3];
-@@ -1616,6 +1748,122 @@ void launch_fattn(
+@@ -1060,6 +1193,122 @@ void launch_fattn(
  
      GGML_ASSERT(block_dim.x % warp_size == 0);
  
@@ -299,8 +300,8 @@ index b54802f..ae9789f 100644
 +                const int iter_k = kvn / FATTN_KQ_STRIDE;
 +
 +                ggml_cuda_kernel_launch_params launch_params = ggml_cuda_kernel_launch_params(blocks_num_KV_max, block_dim_KV_max, 0, main_stream);
-+                ggml_cuda_kernel_launch(flash_attn_mask_to_KV_max<ncols1>, launch_params,
-+                    (const half2 *) mask_chunk, KV_max.ptr, iter_k, s31, s33);
++                launch_fattn_mask_to_KV_max<ncols1>(launch_params,
++                    (const half2 *) mask_chunk, KV_max.ptr, iter_k, s31, init_fastdiv_values(mask->ne[3]), s33);
 +                CUDA_CHECK(cudaGetLastError());
 +            }
 +
@@ -352,14 +353,14 @@ index b54802f..ae9789f 100644
      ggml_cuda_kernel_launch(fattn_kernel, launch_params,
          (const float2 *) Q->data,
 diff --git a/ggml/src/ggml-cuda/fattn.cu b/ggml/src/ggml-cuda/fattn.cu
-index f19ed62..e876fc7 100644
+index 2460f38..b3847d6 100644
 --- a/ggml/src/ggml-cuda/fattn.cu
 +++ b/ggml/src/ggml-cuda/fattn.cu
-@@ -913,8 +913,10 @@ size_t ggml_cuda_flash_attn_ext_get_alloc_size(int device, const ggml_tensor * d
+@@ -1215,8 +1215,10 @@ size_t ggml_cuda_flash_attn_ext_get_alloc_size(int device, const ggml_tensor * d
              break;
      }
  
-+    const int64_t kv_chunk = (kernel == BEST_FATTN_KERNEL_MMA_F16 || dst->src[5] != nullptr || ggml_flash_attn_ext_has_indexed_bias(dst)) ? INT64_MAX : ggml_cuda_flash_attn_ext_f16_kv_chunk();
++    const int64_t kv_chunk = (kernel == BEST_FATTN_KERNEL_MMA_F16 || dst->src[5] != nullptr || ggml_flash_attn_ext_bias_is_indexed(dst)) ? INT64_MAX : ggml_cuda_flash_attn_ext_f16_kv_chunk();
 +
      const ggml_cuda_flash_attn_ext_f16_extra_data f16_extra =
 -        ggml_cuda_flash_attn_ext_get_f16_extra_data(dst, need_f16_K, need_f16_V);

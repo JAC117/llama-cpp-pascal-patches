@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/top-k.cu b/ggml/src/ggml-cuda/top-k.cu
-index 2639a66..841f6c3 100644
+index 6b2f8e4..0e9837a 100644
 --- a/ggml/src/ggml-cuda/top-k.cu
 +++ b/ggml/src/ggml-cuda/top-k.cu
-@@ -317,6 +317,242 @@ static void top_k_argsort_cuda(
+@@ -319,6 +319,242 @@ static void top_k_argsort_cuda(
      }
  }
  
@@ -245,7 +245,7 @@ index 2639a66..841f6c3 100644
  void ggml_cuda_op_top_k(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
      const ggml_tensor * src0   = dst->src[0];
      const float *       src0_d = (const float *) src0->data;
-@@ -333,6 +569,19 @@ void ggml_cuda_op_top_k(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
+@@ -335,6 +571,19 @@ void ggml_cuda_op_top_k(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
      const int64_t    k     = dst->ne[0];
      ggml_cuda_pool & pool  = ctx.pool();
  

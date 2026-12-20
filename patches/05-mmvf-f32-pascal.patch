@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/mmvf.cu b/ggml/src/ggml-cuda/mmvf.cu
-index 600c92a..9ea9de4 100644
+index ba28005..b429fe1 100644
 --- a/ggml/src/ggml-cuda/mmvf.cu
 +++ b/ggml/src/ggml-cuda/mmvf.cu
-@@ -935,7 +935,19 @@ bool ggml_cuda_should_use_mmvf(const ggml_tensor * src0, ggml_type type_src1, in
+@@ -1085,7 +1085,19 @@ bool ggml_cuda_should_use_mmvf(const ggml_tensor * src0, ggml_type type_src1, gg
                  if (cc >= GGML_CUDA_CC_TURING) {
                      return ne11 <= 4;
                  }

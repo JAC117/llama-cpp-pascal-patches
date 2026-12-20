@@ -1,19 +1,9 @@
-diff --git a/ggml/src/ggml-cuda/common.cuh b/ggml/src/ggml-cuda/common.cuh
-index 59e9009..0265500 100644
---- a/ggml/src/ggml-cuda/common.cuh
-+++ b/ggml/src/ggml-cuda/common.cuh
-@@ -333,6 +333,9 @@ static const char * cu_get_error_str(CUresult err) {
- #define FLASH_ATTN_AVAILABLE
- #endif // !defined(GGML_CUDA_NO_FA) && !(defined(GGML_USE_MUSA) && __MUSA_ARCH__ < 220)
- 
-+// op_params[15] of MUL_MAT / MUL_MAT_ID set by llama under GGML_CUDA_P60_EXACT for generation steps (decode, MTP verify)
-+#define GGML_CUDA_P60_EXACT_TAG 0x50363045
-+
- static bool fp16_available(const int cc) {
-     return ggml_cuda_highest_compiled_arch(cc) >= GGML_CUDA_CC_PASCAL ||
-         (GGML_CUDA_CC_IS_MTHREADS(cc) && cc >= GGML_CUDA_CC_PH1);
-@@ -1452,6 +1455,8 @@ struct ggml_cuda_graph;
- struct ggml_cuda_stream_context;
+diff --git a/ggml/src/ggml-cuda/common-context.cuh b/ggml/src/ggml-cuda/common-context.cuh
+index ea194e6..202ddce 100644
+--- a/ggml/src/ggml-cuda/common-context.cuh
++++ b/ggml/src/ggml-cuda/common-context.cuh
+@@ -180,6 +180,8 @@ static inline ggml_tensor * ggml_cuda_convert_scratch(const ggml_tensor * produc
+ }
  
  struct ggml_backend_cuda_context {
 +    bool p60_exact = false; // current graph is a tagged generation step: keep each token bit-identical to decode
@@ -21,11 +11,25 @@ index 59e9009..0265500 100644
      int device;
      std::string name;
      cudaEvent_t copy_event = nullptr;
+diff --git a/ggml/src/ggml-cuda/common.cuh b/ggml/src/ggml-cuda/common.cuh
+index b589e1f..8aef0fe 100644
+--- a/ggml/src/ggml-cuda/common.cuh
++++ b/ggml/src/ggml-cuda/common.cuh
+@@ -233,6 +233,9 @@ int ggml_cuda_get_device();
+ #define FLASH_ATTN_AVAILABLE
+ #endif // !defined(GGML_CUDA_NO_FA) && !(defined(GGML_USE_MUSA) && __MUSA_ARCH__ < 220)
+ 
++// op_params[15] of MUL_MAT / MUL_MAT_ID set by llama under GGML_CUDA_P60_EXACT for generation steps (decode, MTP verify)
++#define GGML_CUDA_P60_EXACT_TAG 0x50363045
++
+ static constexpr __device__ int ggml_cuda_get_physical_warp_size() {
+ #if defined(GGML_USE_HIP) && (defined(__GFX9__) || defined(__GFX8__))
+     return 64;
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index 6897436..2870dc1 100644
+index c60e276..c099485 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
-@@ -3626,6 +3626,15 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend,
+@@ -2939,6 +2939,15 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend,
  
      ggml_cuda_set_device(cuda_ctx->device);
  
@@ -42,11 +46,11 @@ index 6897436..2870dc1 100644
      // reuse for a different tensor, so it must not outlive the graph that filled it
      cuda_ctx->q8_1_cache_clear();
 diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
-index d8ebb30..bca82c6 100644
+index 02bf503..bf88679 100644
 --- a/ggml/src/ggml-cuda/mmvq.cu
 +++ b/ggml/src/ggml-cuda/mmvq.cu
-@@ -1960,6 +1960,27 @@ void ggml_cuda_mul_mat_vec_q(
-     GGML_ASSERT(        dst->type  == GGML_TYPE_F32);
+@@ -2120,6 +2120,27 @@ void ggml_cuda_mul_mat_vec_q(
+     GGML_ASSERT(        dst->type  == GGML_TYPE_F32 || dst->type  == GGML_TYPE_BF16);
      GGML_ASSERT(!ids || ids->type  == GGML_TYPE_I32); // Optional, used for batched GGML_MUL_MAT_ID.
  
 +    // GGML_CUDA_P60_EXACT: run a multi-token MUL_MAT_ID one token at a time, so each token is bit-identical to decode.
@@ -74,10 +78,10 @@ index d8ebb30..bca82c6 100644
          return;
      }
 diff --git a/src/llama-context.cpp b/src/llama-context.cpp
-index 480e336..7a51b35 100644
+index 7cce597..7888f88 100644
 --- a/src/llama-context.cpp
 +++ b/src/llama-context.cpp
-@@ -1980,8 +1980,13 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
+@@ -2292,9 +2292,19 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
      // in order to correctly reuse a graph, it's full topology has to be uniquely determined by these parameters
      const auto gparams = graph_params(res, ubatch, mctx, gtype);
  
@@ -86,13 +90,19 @@ index 480e336..7a51b35 100644
 +    static const bool p60_exact = getenv("GGML_CUDA_P60_EXACT") != nullptr && atoi(getenv("GGML_CUDA_P60_EXACT")) != 0;
 +    const bool exact_gen = p60_exact && ubatch.n_tokens <= 8 && gparams.n_outputs == ubatch.n_tokens;
 +
++    // a decode-slot hit is graph reuse as well (22): rebuild the slot's graph instead
++    if (use_slot && exact_gen) {
++        hit = false;
++    }
++
      if (!use_slot) {
--        hit = !graph_reuse_disable && gf_res_prev_active == res && res->can_reuse(gparams);
-+        hit = !graph_reuse_disable && !exact_gen && gf_res_prev_active == res && res->can_reuse(gparams);
+         // the graph is no longer allocated if a context that shares the compute buffers reallocated them
+-        hit = !graph_reuse_disable && gf_res_prev_active == res && res->can_reuse(gparams) && ggml_backend_sched_can_reuse(sched.get());
++        hit = !graph_reuse_disable && !exact_gen && gf_res_prev_active == res && res->can_reuse(gparams) && ggml_backend_sched_can_reuse(sched.get());
      }
  
      if (hit) {
-@@ -2012,6 +2017,16 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
+@@ -2330,6 +2340,16 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
              return nullptr;
          }
  
@@ -109,21 +119,11 @@ index 480e336..7a51b35 100644
          if (!ggml_backend_sched_alloc_graph(sch, gf)) {
              // ggml_backend_sched_alloc_splits already re-reserves and retries once on its own, so
              // reaching here means this slot's compute buffer cannot be grown to fit; reserving
-@@ -2067,8 +2082,7 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
-                 LLAMA_LOG_ERROR("%s: failed to allocate graph\n", __func__);
-                 ret = GGML_STATUS_ALLOC_FAILED;
-                 return nullptr;
--            }
--        }
-+            }        }
- 
-         if (use_slot && dec_cur >= 0) {
-             dec_slots[slot].valid = true;
 diff --git a/src/llama-graph.cpp b/src/llama-graph.cpp
-index e14fd2a..f308e23 100644
+index 0605fad..88fa9bf 100644
 --- a/src/llama-graph.cpp
 +++ b/src/llama-graph.cpp
-@@ -3247,20 +3247,43 @@ ggml_tensor * llm_graph_context::build_attn_mha(
+@@ -3333,20 +3333,43 @@ ggml_tensor * llm_graph_context::build_attn_mha(
              v = ggml_cast(ctx0, v, GGML_TYPE_F16);
          }
  

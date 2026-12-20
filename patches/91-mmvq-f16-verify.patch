@@ -1,8 +1,8 @@
-diff --git a/ggml/src/ggml-cuda/common.cuh b/ggml/src/ggml-cuda/common.cuh
-index 56f7994..3f24a6e 100644
---- a/ggml/src/ggml-cuda/common.cuh
-+++ b/ggml/src/ggml-cuda/common.cuh
-@@ -1640,6 +1640,17 @@ struct ggml_backend_cuda_context {
+diff --git a/ggml/src/ggml-cuda/common-context.cuh b/ggml/src/ggml-cuda/common-context.cuh
+index 42e0e0e..10a90d4 100644
+--- a/ggml/src/ggml-cuda/common-context.cuh
++++ b/ggml/src/ggml-cuda/common-context.cuh
+@@ -378,6 +378,17 @@ struct ggml_backend_cuda_context {
      // Incremented on every (re)allocation so a captured graph holding the old pointer is detected.
      int mmvq_q8_1_epoch = 0;
  
@@ -21,18 +21,18 @@ index 56f7994..3f24a6e 100644
          for (int i = 0; i < GGML_CUDA_MAX_DEVICES; ++i) {
              mmvq_q8_1_src1[i] = nullptr;
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index 138db26..c2013ef 100644
+index 5ec2f61..f525e1c 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
-@@ -39,6 +39,7 @@
+@@ -37,6 +37,7 @@
+ #include "ggml-cuda/mm.cuh"
  #include "ggml-cuda/mmvf.cuh"
- #include "ggml-cuda/mmvq.cuh"
  #include "ggml-cuda/mmvq-p100-body.cuh"
 +#include "ggml-cuda/mmvq-f16.cuh"
- #include "ggml-cuda/p60-mega.cuh"
  #include "ggml-cuda/norm.cuh"
  #include "ggml-cuda/opt-step-adamw.cuh"
-@@ -1001,6 +1002,10 @@ ggml_backend_cuda_context::~ggml_backend_cuda_context() {
+ #include "ggml-cuda/opt-step-sgd.cuh"
+@@ -1023,6 +1024,10 @@ ggml_backend_cuda_context::~ggml_backend_cuda_context() {
  
      q8_1_cache_free();
  
@@ -43,7 +43,7 @@ index 138db26..c2013ef 100644
      if (copy_event != nullptr) {
          CUDA_CHECK(cudaEventDestroy(copy_event));
      }
-@@ -3383,6 +3388,7 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
+@@ -2687,6 +2692,7 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
      if (ggml_cuda_mmvq_p100_body_enabled(ggml_cuda_info().devices[cuda_ctx->device].cc)) {
          cuda_ctx->mmvq_q8_1_invalidate();
      }
@@ -3178,13 +3178,19 @@ index 0000000..bbedf63
 +}
 diff --git a/ggml/src/ggml-cuda/mmvq-f16.cuh b/ggml/src/ggml-cuda/mmvq-f16.cuh
 new file mode 100644
-index 0000000..02ce150
+index 0000000..e938d85
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/mmvq-f16.cuh
-@@ -0,0 +1,30 @@
+@@ -0,0 +1,36 @@
 +#pragma once
 +
-+#include "common.cuh"
++#include "common-arch.cuh"
++#include "common-context.cuh"
++#include "common-launch.cuh"
++#include "common-reduce.cuh"
++#include "common-fastdiv.cuh"
++#include "common-math.cuh"
++#include "common-float.cuh"
 +
 +#define MMVQ_F16_MAX_COLS 16 // widest batch the fp16 path takes (several parallel sequences' verify)
 +
@@ -3213,7 +3219,7 @@ index 0000000..02ce150
 +// Forget the cached fp16 activation (called at the start of every graph compute, like the q8_1 cache).
 +void ggml_cuda_mmvq_f16_invalidate(ggml_backend_cuda_context & ctx);
 diff --git a/ggml/src/ggml-cuda/mmvq-p100-body.cu b/ggml/src/ggml-cuda/mmvq-p100-body.cu
-index 7e93811..c896ace 100644
+index 3bd566d..f5ed3af 100644
 --- a/ggml/src/ggml-cuda/mmvq-p100-body.cu
 +++ b/ggml/src/ggml-cuda/mmvq-p100-body.cu
 @@ -1,5 +1,6 @@
@@ -3223,7 +3229,7 @@ index 7e93811..c896ace 100644
  #include "quantize.cuh"
  #include "unary.cuh"
  #include "vecdotq.cuh"
-@@ -2155,7 +2156,10 @@ void ggml_cuda_mul_mat_vec_q_p100(
+@@ -2176,7 +2177,10 @@ void ggml_cuda_mul_mat_vec_q_p100(
      const int64_t ne11a = ids ? ne11 : ggml_cuda_active_cols(ne11);
      const int64_t ne1a  = ids ? ne1  : (ne11a < ne11 ? ne11a : ne1);
  

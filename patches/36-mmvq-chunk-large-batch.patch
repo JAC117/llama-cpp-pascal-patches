@@ -1,8 +1,8 @@
-diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index 47d7efa..60925b5 100644
---- a/ggml/src/ggml-cuda/ggml-cuda.cu
-+++ b/ggml/src/ggml-cuda/ggml-cuda.cu
-@@ -2291,6 +2291,29 @@ static bool ggml_cuda_mul_mat(ggml_backend_cuda_context & ctx, const ggml_tensor
+diff --git a/ggml/src/ggml-cuda/mm.cu b/ggml/src/ggml-cuda/mm.cu
+index 0553311..2928a0b 100644
+--- a/ggml/src/ggml-cuda/mm.cu
++++ b/ggml/src/ggml-cuda/mm.cu
+@@ -517,6 +517,29 @@ static bool ggml_cuda_mul_mat(ggml_backend_cuda_context & ctx, const ggml_tensor
              return weight_scale != nullptr;
          }
      }
@@ -29,6 +29,6 @@ index 47d7efa..60925b5 100644
 +        }
 +        return false;
 +    }
-     ggml_cuda_mul_mat_cublas(ctx, src0, src1, dst);
-     return false;
+     return ggml_cuda_mul_mat_cublas(ctx, src0, src1, dst);
  }
+ 

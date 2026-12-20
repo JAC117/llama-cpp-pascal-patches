@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/cpy.cu b/ggml/src/ggml-cuda/cpy.cu
-index bcf7679..ef48251 100644
+index f4665dd..1628923 100644
 --- a/ggml/src/ggml-cuda/cpy.cu
 +++ b/ggml/src/ggml-cuda/cpy.cu
-@@ -90,6 +90,44 @@ struct cpy_fused_ptrs {
+@@ -93,6 +93,44 @@ struct cpy_fused_ptrs {
      char *       cdst[CUDA_CPY_FUSE_MAX];
  };
  
@@ -47,7 +47,7 @@ index bcf7679..ef48251 100644
  template <cpy_kernel_t cpy_1>
  static __global__ void cpy_scalar_fastdiv_fused(const cpy_fused_ptrs p, const int ne,
                                    const uint3 fd_s0, const uint3 fd_s1, const uint3 fd_s2,
-@@ -825,6 +863,51 @@ bool ggml_cuda_cpy_fused(ggml_backend_cuda_context & ctx, ggml_tensor ** nodes,
+@@ -828,6 +866,51 @@ bool ggml_cuda_cpy_fused(ggml_backend_cuda_context & ctx, ggml_tensor ** nodes,
          p.cdst[k] = (char *)       nodes[k]->src[1]->data;
      }
  

@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-backend.cpp b/ggml/src/ggml-backend.cpp
-index ef6de6c..59d1818 100644
+index 605a1b4..2240da3 100644
 --- a/ggml/src/ggml-backend.cpp
 +++ b/ggml/src/ggml-backend.cpp
-@@ -1501,6 +1501,10 @@ static bool ggml_backend_sched_buffer_supported(ggml_backend_sched_t sched, stru
+@@ -1539,6 +1539,10 @@ static bool ggml_backend_sched_buffer_supported(ggml_backend_sched_t sched, stru
      return buft != NULL && ggml_backend_supports_buft(sched->backends[backend_id], buft);
  }
  
@@ -13,7 +13,7 @@ index ef6de6c..59d1818 100644
  static void ggml_backend_sched_set_if_supported(ggml_backend_sched_t sched, struct ggml_tensor * node, int cur_backend_id, int * node_backend_id) {
      if (ggml_backend_supports_op(sched->backends[cur_backend_id], node)) {
          *node_backend_id = cur_backend_id;
-@@ -1510,6 +1514,8 @@ static void ggml_backend_sched_set_if_supported(ggml_backend_sched_t sched, stru
+@@ -1548,6 +1552,8 @@ static void ggml_backend_sched_set_if_supported(ggml_backend_sched_t sched, stru
  
  // assigns backends to ops and splits the graph into subgraphs that can be computed on the same backend
  void ggml_backend_sched_split_graph(ggml_backend_sched_t sched, struct ggml_cgraph * graph) {
@@ -22,7 +22,7 @@ index ef6de6c..59d1818 100644
      // reset splits
      sched->n_splits = 0;
      sched->n_graph_inputs = 0;
-@@ -1787,6 +1793,23 @@ void ggml_backend_sched_split_graph(ggml_backend_sched_t sched, struct ggml_cgra
+@@ -1837,6 +1843,35 @@ void ggml_backend_sched_split_graph(ggml_backend_sched_t sched, struct ggml_cgra
                          }
                      }
                  }
@@ -36,22 +36,34 @@ index ef6de6c..59d1818 100644
 +                            continue;
 +                        }
 +                        const size_t id = hash_id(src);
-+                        if (ggml_backend_sched_src_needs_copy(sched, src, sched->hv_tensor_backend_ids[id], cur_backend_id) &&
-+                            tensor_id_copy(id, cur_backend_id, 0) == NULL) {
-+                            n_new++;
++                        if (!ggml_backend_sched_src_needs_copy(sched, src, sched->hv_tensor_backend_ids[id], cur_backend_id)) {
++                            continue;
 +                        }
++                        // the same test as the input loop below: a host weight gets a copy of its own in each
++                        // split that reads it, so it is new here unless this split already has it
++                        bool is_new = tensor_id_copy(id, cur_backend_id, 0) == NULL;
++                        if (!is_new && sched->n_copies == 1 && ggml_backend_sched_is_host_weight(src)) {
++                            is_new = true;
++                            for (int k = 0; k < split->n_inputs; k++) {
++                                if (split->inputs[k].tensor == src) {
++                                    is_new = false;
++                                    break;
++                                }
++                            }
++                        }
++                        n_new += is_new;
 +                    }
 +                    need_new_split = split->n_inputs + n_new > GGML_SCHED_MAX_SPLIT_INPUTS;
 +                }
              }
  
              if (node_backend_id != cur_backend_id || need_new_split) {
-@@ -1821,7 +1844,7 @@ void ggml_backend_sched_split_graph(ggml_backend_sched_t sched, struct ggml_cgra
+@@ -1871,7 +1906,7 @@ void ggml_backend_sched_split_graph(ggml_backend_sched_t sched, struct ggml_cgra
                  const int src_backend_id = sched->hv_tensor_backend_ids[src_id];
                  GGML_ASSERT(src_backend_id != -1); // all inputs should be assigned by now
  
 -                if (src_backend_id != cur_backend_id && !ggml_backend_sched_buffer_supported(sched, src, cur_backend_id)) {
 +                if (ggml_backend_sched_src_needs_copy(sched, src, src_backend_id, cur_backend_id)) {
-                     // create a copy of the input in the split's backend
-                     if (tensor_id_copy(src_id, cur_backend_id, 0) == NULL) {
-                         ggml_backend_t backend = sched->backends[cur_backend_id];
+                     const bool is_split_host_copy = sched->n_copies == 1 && ggml_backend_sched_is_host_weight(src);
+                     bool new_copy = tensor_id_copy(src_id, cur_backend_id, 0) == NULL;
+                     int split_input_id = -1;

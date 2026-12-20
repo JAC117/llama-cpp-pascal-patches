@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/getrows.cu b/ggml/src/ggml-cuda/getrows.cu
-index b2b16c1..fb70cac 100644
+index c0de623..51759d9 100644
 --- a/ggml/src/ggml-cuda/getrows.cu
 +++ b/ggml/src/ggml-cuda/getrows.cu
-@@ -156,6 +156,50 @@ static __global__ void k_get_rows_back_float(
+@@ -159,6 +159,50 @@ static __global__ void k_get_rows_back_float(
      }
  }
  
@@ -53,7 +53,7 @@ index b2b16c1..fb70cac 100644
  template<int qk, int qr, dequantize_kernel_t dq, typename dst_t>
  static void get_rows_cuda_q(
          const void * src0_d, const int32_t * src1_d, dst_t * dst_d,
-@@ -385,6 +429,23 @@ static void ggml_cuda_get_rows_switch_src0_type(
+@@ -396,6 +440,23 @@ static void ggml_cuda_get_rows_switch_src0_type(
                  ne00, nb01, nb02, nb03, ne10, ne11, ne12, nb10, nb11, nb12, nb1, nb2, nb3, stream);
              break;
          case GGML_TYPE_Q4_0:

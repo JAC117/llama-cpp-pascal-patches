@@ -1,8 +1,8 @@
-diff --git a/ggml/src/ggml-cuda/common.cuh b/ggml/src/ggml-cuda/common.cuh
-index 93895ab..8674ed8 100644
---- a/ggml/src/ggml-cuda/common.cuh
-+++ b/ggml/src/ggml-cuda/common.cuh
-@@ -1484,14 +1484,24 @@ struct ggml_backend_cuda_context {
+diff --git a/ggml/src/ggml-cuda/common-context.cuh b/ggml/src/ggml-cuda/common-context.cuh
+index fc63c97..403211b 100644
+--- a/ggml/src/ggml-cuda/common-context.cuh
++++ b/ggml/src/ggml-cuda/common-context.cuh
+@@ -212,14 +212,24 @@ struct ggml_backend_cuda_context {
      // The row indices are saved at the position the GET_ROWS occupied.  Deferring execution lets
      // galloc reuse the input tensor's addresses for something else in the meantime (which really
      // happens with the small per-slot compute buffers), so reading them at gdn would be corrupt.
@@ -30,10 +30,10 @@ index 93895ab..8674ed8 100644
      void q8_1_cache_clear() {
          q8_1_cache_src1   = nullptr;
 diff --git a/ggml/src/ggml-cuda/fusion.cu b/ggml/src/ggml-cuda/fusion.cu
-index ae4d351..8f5319a 100644
+index 35bccb3..805fdec 100644
 --- a/ggml/src/ggml-cuda/fusion.cu
 +++ b/ggml/src/ggml-cuda/fusion.cu
-@@ -2284,9 +2284,15 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
+@@ -2358,9 +2358,15 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
                          CUDA_CHECK(cudaMalloc((void **) &cuda_ctx->gdn_rows_scratch, 4096 * sizeof(int32_t)));
                          cuda_ctx->gdn_rows_scratch_n = 4096;
                      }
@@ -53,10 +53,10 @@ index ae4d351..8f5319a 100644
                      cuda_ctx->gdn_gather_owner = gdn;
                      return GGML_CUDA_FUSE_DEFERRED;
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index 9f445a3..89a20cb 100644
+index 4f6d6b7..b67e515 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
-@@ -3292,7 +3292,7 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
+@@ -2669,7 +2669,7 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
      // Only defer node execution when concurrent streams are not in use: reordering across streams
      // is unsafe.  The record is cleared per graph computation.
      const bool                   allow_defer = stream_ctx.concurrent_events.empty();

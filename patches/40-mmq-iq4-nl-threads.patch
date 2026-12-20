@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/mmq-config-pascal-older.cuh b/ggml/src/ggml-cuda/mmq-config-pascal-older.cuh
-index 2a8dc9e..7d62c50 100644
+index 6ddfc80..e2028ca 100644
 --- a/ggml/src/ggml-cuda/mmq-config-pascal-older.cuh
 +++ b/ggml/src/ggml-cuda/mmq-config-pascal-older.cuh
-@@ -231,17 +231,17 @@ static constexpr __host__ __device__ ggml_cuda_mmq_config ggml_cuda_mmq_get_conf
+@@ -255,17 +255,17 @@ static constexpr __host__ __device__ ggml_cuda_mmq_config ggml_cuda_mmq_get_conf
      CASE(GGML_TYPE_IQ4_XS, 256, 2, 64,  48, GGML_CUDA_MMQ_SRAM_LAYOUT_Q8_0, MMQ_ITER_K, false, false);
      CASE(GGML_TYPE_IQ4_XS, 256, 2, 64,  64, GGML_CUDA_MMQ_SRAM_LAYOUT_Q8_0, MMQ_ITER_K, false, false);
  

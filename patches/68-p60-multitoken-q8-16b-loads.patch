@@ -1,5 +1,5 @@
 diff --git a/ggml/src/ggml-cuda/p60-fa.cu b/ggml/src/ggml-cuda/p60-fa.cu
-index 1ce985d..d77c190 100644
+index e294f64..41520df 100644
 --- a/ggml/src/ggml-cuda/p60-fa.cu
 +++ b/ggml/src/ggml-cuda/p60-fa.cu
 @@ -266,7 +266,7 @@ namespace at {
@@ -70,10 +70,10 @@ index a5ba1ee..19d7f41 100644
          if (lane == 0) inv[t] = 1.f / sc;
      }
 diff --git a/ggml/src/ggml-cuda/p60-mt.cuh b/ggml/src/ggml-cuda/p60-mt.cuh
-index 20c03bc..f00059b 100644
+index 1441b5a..bd36d99 100644
 --- a/ggml/src/ggml-cuda/p60-mt.cuh
 +++ b/ggml/src/ggml-cuda/p60-mt.cuh
-@@ -31,6 +31,11 @@ __device__ __forceinline__ void stage_row(uint8_t * dst, const uint8_t * src, in
+@@ -37,6 +37,11 @@ __device__ __forceinline__ void stage_row(uint8_t * dst, const uint8_t * src, in
      __syncwarp();
  }
  
@@ -85,7 +85,7 @@ index 20c03bc..f00059b 100644
  // position of element k in a pre-permuted fp16 row (then px padding)
  __device__ __forceinline__ int pp(int k) { const int g = k & 3; return px((k & ~3) | ((g & 1) << 1) | (g >> 1)); }
  
-@@ -94,7 +99,8 @@ __device__ __forceinline__ void dot_q8h_T(const uint8_t * stage, int blk, int xb
+@@ -100,7 +105,8 @@ __device__ __forceinline__ void dot_q8h_T(const uint8_t * stage, int blk, int xb
  }
  
  
@@ -95,7 +95,7 @@ index 20c03bc..f00059b 100644
  template <int T>
  __device__ __forceinline__ void dot_q8h(const uint8_t * stage, int blk, int xblk, const __half * x16, int stride, float acc[TM]) {
      const uint8_t * b = stage + 34 * blk;
-@@ -109,19 +115,21 @@ __device__ __forceinline__ void dot_q8h(const uint8_t * stage, int blk, int xblk
+@@ -115,19 +121,21 @@ __device__ __forceinline__ void dot_q8h(const uint8_t * stage, int blk, int xblk
          w02[i] = __hsub2(*(const half2 *) &a02, off);
          w13[i] = __hsub2(*(const half2 *) &a13, off);
      }
@@ -123,7 +123,7 @@ index 20c03bc..f00059b 100644
              }
              f += h2sum(__hadd2(a0, a1));
          }
-@@ -152,7 +160,7 @@ __device__ __forceinline__ void norm_T(const float * x_in, const float * w, floa
+@@ -158,7 +166,7 @@ __device__ __forceinline__ void norm_T(const float * x_in, const float * w, floa
  #pragma unroll
              for (int c = 0; c < 4; c++) {
                  const __half h = __float2half(v[c]);
