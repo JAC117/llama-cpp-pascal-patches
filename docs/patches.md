@@ -1,11 +1,11 @@
 # The patches
 
-80 patches at this ref, grouped by scope below - 38 that we carry, the 37-patch P60 block (52-89), the three
+85 patches at this ref, grouped by scope below - 38 that we carry, the 37-patch P60 block (52-89), the three
 adopted from the junkgpulab fork (90-92), a build-hygiene cleanup (93), and Windows MSVC / multi-arch build
-portability (94); the application order is the file numbering. Order matters: several touch the same files,
+portability (94), and five qwen4exp patches (95-99); the application order is the file numbering. Order matters: several touch the same files,
 and later ones build on earlier ones. The tag is recorded once, in the top-level README.
 
-**This branch targets llama.cpp `master` (`00c5b836c`)** - all **80 patches** (`01` through `94`, `04` retired) are
+**This branch targets llama.cpp `master` (`00c5b836c`)** - all **85 patches** (`01` through `99`, `04` retired) are
 regenerated against `00c5b836c6a6e4ba8ce16d5f3c3632da7a8fc560` and verified in numeric order at zero fuzz
 and zero offset (`patch -p1 -F0`, 63 files touched). The clean-room tree is byte-identical to the one-commit-per-patch
 branch it was cut from, and that tree compiles for `sm_60` with CUDA 12.8 (no GPU was available, so nothing was run).
@@ -2090,3 +2090,41 @@ Fixes Windows MSVC host-compiler compatibility and multi-architecture CUDA build
 - Replaces local `constexpr` variables inside generic lambdas with `using ... = decltype(...)` type aliases in `mmvq-f16.cu` (MSVC rejects `constexpr` local references inside nested lambdas).
 - Replaces GCC-only `__attribute__((unused))` / `__attribute__((used))` with standard C++17 `[[maybe_unused]]` in `p60-mega-x.cu`.
 - Removes `#if defined(__CUDA_ARCH_LIST__) && __CUDA_ARCH_LIST__ == 600` preprocessor guards (and their dead `#else` branches) in P100-only `mmvq-p100-body.cu`, which expanded to a comma-separated list (`600, 860`) and failed to compile under multi-arch builds.
+
+### 95 · `qwen4exp-hc-fold-merged` — `model` — **added at `00c5b836c`, not compiled**
+
+Extends 42's opt-in fold of the hyper-connection `1/hc` scale into the weights (`LLAMA_QWEN4EXP_HC_FOLD=1`) to the
+merged `hc_attn_down_inject` / `hc_ffn_down_inject` weights and the MTP head's `hc_head_down`, collecting only the
+weights the model has. `build_hc_mix` drops its runtime `ggml_scale(..., 1/hc)` on a merged weight that was folded.
+No measurements came with it.
+
+### 96 · `p60-qwen4exp-gdn` — `sm_60` — **added at `00c5b836c`, not compiled**
+
+Persistent single-token gated-delta-net layer half for qwen4exp, matched from `blk.N.attn_qkv_gate` to
+`blk.N.ssm_out`. Differences from the Qwen3.5 half (63/87): the input is the already-mixed `hc_mixed`
+activation (no RMS norm), beta and alpha come from one merged Q8_0 `ssm_beta_alpha` matrix computed in the q8 stream
+(sigmoid for beta, softplus(+dt)*a for the gate), the output gate is `sigmoid(z)` instead of `silu(z)`, and the result is
+written without the residual add. `GGML_CUDA_P60_QWEN4_GDN=0` (or `GGML_CUDA_P60_GDN_HALF=0`) turns it off. No
+measurements came with it.
+
+### 97 · `p60-qwen4exp-moe` — `sm_60` — **added at `00c5b836c`, not compiled**
+
+The matching persistent single-token MoE half, matched from `blk.N.ffn_gate_inp` to the `ffn_out` add. It takes
+IQ4_XS, Q4_K or Q5_K expert gate/up, IQ4_XS, Q4_K or Q5_K expert down (new `dot_iq4xs_*` and `dot_q4k_chunk` paths;
+IQ4_XS uses a 16-entry lookup table broadcast by warp shuffle), the Q8_0 shared expert, no input norm, and no residual
+add. `GGML_CUDA_P60_QWEN4_MOE=0` turns it off. No measurements came with it.
+
+### 98 · `cuda-fuse-hc-post-sigmoid` — `CUDA` — **added at `00c5b836c`, not compiled**
+
+Fuses `SIGMOID -> SCALE -> DSV4_HC_POST` with an identity comb (`src[3] == nullptr`) into one kernel; its comment
+counts 160 launches per token removed. Not architecture-gated. The kernel computes `scale / (1 + exp(-x))` rather
+than `scale * (1 / (1 + exp(-x)))`, so the output is not guaranteed bit-identical to the unfused ops; this has not been
+checked against the package gate in CONTRIBUTING.md. `GGML_CUDA_QWEN4_HC_POST_FUSE=0` turns it off.
+
+### 99 · `p60-qwen4exp-megat` — `sm_60` — **added at `00c5b836c`, not compiled**
+
+Extends 96 and 97 from one token to 1-6 (the MTP verify batch) through the multi-token kernels in `p60-mega-t.cu`,
+which gain the qwen4exp options (no input norm, merged `ba_q8` rows, sigmoid gate, no residual). The GDN half also
+accepts rollback snapshots (`K` 2-6 conv-state copies at a fixed stride). Multi-token MoE takes Q4_K or Q5_K gate/up
+with Q5_K or Q6_K down (Q6_K only when gate/up is Q5_K). `GGML_CUDA_P60_INVAR` now routes the single-token case through
+the multi-token kernels instead of declining it, and `GGML_CUDA_P60_MEGAT=0` keeps multi-token batches off these halves.

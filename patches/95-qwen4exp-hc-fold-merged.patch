@@ -1,0 +1,35 @@
+diff --git a/src/models/qwen4exp.cpp b/src/models/qwen4exp.cpp
+index 983d6fc..2b26c99 100644
+--- a/src/models/qwen4exp.cpp
++++ b/src/models/qwen4exp.cpp
+@@ -455,9 +455,17 @@ void llama_model_qwen4exp::hc_fold_impl() const {
+     if (!e || !atoi(e) || hparams.dsv4_hc_mult != 4) {
+         return;
+     }
+-    std::vector<ggml_tensor *> ws = { hc_head_down };
++    std::vector<ggml_tensor *> ws;
++    auto push_if = [&](ggml_tensor * w) { if (w) ws.push_back(w); };
++    push_if(hc_head_down);
+     for (const auto & l : layers) {
+-        ws.insert(ws.end(), { l.hc_attn_down, l.hc_ffn_down, l.hc_attn_inject, l.hc_ffn_inject });
++        push_if(l.hc_attn_down);
++        push_if(l.hc_ffn_down);
++        push_if(l.hc_attn_inject);
++        push_if(l.hc_ffn_inject);
++        push_if(l.hc_attn_down_inject);
++        push_if(l.hc_ffn_down_inject);
++        push_if(l.nextn.hc_head_down);
+     }
+     for (ggml_tensor * w : ws) {
+         if (qwen4exp_div4_exact(w)) {
+@@ -499,7 +507,9 @@ llama_model_qwen4exp::graph::build_hc_mix(
+         const int64_t n_lo = w_down_inject->ne[1] - hc;
+         ggml_tensor * lo_inject = build_lora_mm(w_down_inject, xn);
+         // scale the combined rows before the split; both lo and inject use 1/hc
+-        lo_inject = ggml_scale(ctx0, lo_inject, 1.0f / (float) hc);
++        if (!hc_prescaled(w_down_inject)) {
++            lo_inject = ggml_scale(ctx0, lo_inject, 1.0f / (float) hc);
++        }
+         lo     = ggml_view_2d(ctx0, lo_inject, n_lo, nt, lo_inject->nb[1], 0);
+         inject = ggml_view_2d(ctx0, lo_inject, hc, nt, lo_inject->nb[1], ggml_row_size(lo_inject->type, n_lo));
+         cb(inject, "hc_inject", il);
