@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/fusion.cu b/ggml/src/ggml-cuda/fusion.cu
-index cb358a4..7c79ba5 100644
+index cb358a4..2f24587 100644
 --- a/ggml/src/ggml-cuda/fusion.cu
 +++ b/ggml/src/ggml-cuda/fusion.cu
-@@ -3640,6 +3640,108 @@ static const ggml_tensor * ggml_cuda_gdn_state_gather_target(const ggml_cgraph *
+@@ -3640,6 +3640,110 @@ static const ggml_tensor * ggml_cuda_gdn_state_gather_target(const ggml_cgraph *
      return nullptr;
  }
  
@@ -22,7 +22,9 @@ index cb358a4..7c79ba5 100644
 +    const int s = blockIdx.y % hc;
 +    if (threadIdx.x == 0) {
 +        const float v = inject[(size_t) t * inj_stride + s];
-+        sw = scale / (1.0f + expf(-v));
++        // op_sigmoid's expression, then SCALE's multiply: under -use_fast_math scale / (...) is a div.approx, while the
++        // unfused ops (and upstream's gated dsv4_hc_post) use rcp.approx and a mul, so only this form matches them
++        sw = scale * (1.0f / (1.0f + expf(-v)));
 +    }
 +    __syncthreads();
 +
@@ -111,7 +113,7 @@ index cb358a4..7c79ba5 100644
  int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgraph, int i,
                         bool allow_defer) {
      if (int n = ggml_cuda_try_fuse_inkling2(cuda_ctx, cgraph, i)) {
-@@ -3713,6 +3815,10 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
+@@ -3713,6 +3817,10 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
          }
      }
  

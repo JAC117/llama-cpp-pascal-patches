@@ -2117,9 +2117,23 @@ add. `GGML_CUDA_P60_QWEN4_MOE=0` turns it off. No measurements came with it.
 ### 98 · `cuda-fuse-hc-post-sigmoid` — `CUDA` — **added at `00c5b836c`, not compiled**
 
 Fuses `SIGMOID -> SCALE -> DSV4_HC_POST` with an identity comb (`src[3] == nullptr`) into one kernel; its comment
-counts 160 launches per token removed. Not architecture-gated. The kernel computes `scale / (1 + exp(-x))` rather
-than `scale * (1 / (1 + exp(-x)))`, so the output is not guaranteed bit-identical to the unfused ops; this has not been
-checked against the package gate in CONTRIBUTING.md. `GGML_CUDA_QWEN4_HC_POST_FUSE=0` turns it off.
+counts 160 launches per token removed. Not architecture-gated: launch overhead is not specific to Pascal, and the
+contributed comment targets `sm_60` and `sm_86` together.
+
+As contributed, the kernel computed `scale / (1 + exp(-x))`. The CUDA build uses `-use_fast_math`, under which that is a
+`div.approx`, while `op_sigmoid` followed by SCALE is `rcp.approx` then a multiply. It now computes
+`scale * (1 / (1 + exp(-x)))`, the same form patch 23 uses for the same reason. Compiled to PTX for `sm_60` with the
+build's flags, the gate matches the unfused ops instruction for instruction, and the `residual + block_out * w` step is
+one `fma.rn` in the fused kernel, in the unfused `DSV4_HC_POST`, and in upstream's gated variant, so operand order does
+not matter. The one remaining difference is that SCALE runs `fma(scale, s, 0)` where this kernel runs a `mul`, which can
+differ only in the sign of an exact zero (upstream's fused path has the same `mul`).
+
+**Upstream already fuses this chain.** `ggml_cuda_try_fuse` matches `UNARY(SIGMOID) -> SCALE -> DSV4_HC_POST` (and the
+`SCALE -> SIGMOID -> SCALE` form) and runs it through `dsv4_hc_post<has_comb, /*gated=*/true>`, which also handles a comb,
+BF16 and every architecture. This patch's check comes earlier in `ggml_cuda_try_fuse`, so it takes the identity-comb F32
+case first. What it adds is computing the gate once per `(token, stream)` and vectorized float4 stores, instead of once
+per element. That has not been measured, so this is a retirement candidate. `GGML_CUDA_QWEN4_HC_POST_FUSE=0` turns it
+off, which hands the chain back to upstream's fusion, not to three separate kernels.
 
 ### 99 · `p60-qwen4exp-megat` — `sm_60` — **added at `00c5b836c`, not compiled**
 
