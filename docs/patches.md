@@ -1,15 +1,15 @@
 # The patches
 
-85 patches at this ref, grouped by scope below - 38 that we carry, the 37-patch P60 block (52-89), the three
+84 patches at this ref, grouped by scope below - 38 that we carry, the 37-patch P60 block (52-89), the three
 adopted from the junkgpulab fork (90-92), a build-hygiene cleanup (93), and Windows MSVC / multi-arch build
-portability (94), and five qwen4exp patches (95-99); the application order is the file numbering. Order matters: several touch the same files,
+portability (94), and four qwen4exp patches (95-97, 99; 98 retired); the application order is the file numbering. Order matters: several touch the same files,
 and later ones build on earlier ones. The tag is recorded once, in the top-level README.
 
-**This branch targets llama.cpp `master` (`00c5b836c`)** - all **85 patches** (`01` through `99`, `04` retired) are
+**This branch targets llama.cpp `master` (`00c5b836c`)** - all **84 patches** (`01` through `99`, `04` and `98` retired) are
 regenerated against `00c5b836c6a6e4ba8ce16d5f3c3632da7a8fc560` and verified in numeric order at zero fuzz
 and zero offset (`patch -p1 -F0`, 63 files touched). The clean-room tree is byte-identical to the one-commit-per-patch
-branch it was cut from, and that tree compiles for `sm_60` with CUDA 12.8 (no GPU was available, so nothing was run).
-The knob sweep (`benchmarks/knob-sweep.sh`) resolves 75 of 76 environment variables; its only miss is
+branch it was cut from. Through `94` that tree compiles for `sm_60` with CUDA 12.8 (no GPU was available, so nothing was
+run); the qwen4exp patches 95-97 and 99 have not been compiled. The knob sweep (`benchmarks/knob-sweep.sh`) resolves 77 of 78 environment variables; its only miss is
 `GGML_CUDA_P60_MEGA_GRAPHS`, introduced by 85 and deleted by 86 in the same set.
 
 ### What `master` (`00c5b836c`) moved past `3e09b6332`
@@ -2114,26 +2114,22 @@ IQ4_XS, Q4_K or Q5_K expert gate/up, IQ4_XS, Q4_K or Q5_K expert down (new `dot_
 IQ4_XS uses a 16-entry lookup table broadcast by warp shuffle), the Q8_0 shared expert, no input norm, and no residual
 add. `GGML_CUDA_P60_QWEN4_MOE=0` turns it off. No measurements came with it.
 
-### 98 · `cuda-fuse-hc-post-sigmoid` — `CUDA` — **added at `00c5b836c`, not compiled**
+### 98 · `cuda-fuse-hc-post-sigmoid` — **retired at `00c5b836c`, the day it was added**
 
-Fuses `SIGMOID -> SCALE -> DSV4_HC_POST` with an identity comb (`src[3] == nullptr`) into one kernel; its comment
-counts 160 launches per token removed. Not architecture-gated: launch overhead is not specific to Pascal, and the
-contributed comment targets `sm_60` and `sm_86` together.
+It fused `SIGMOID -> SCALE -> DSV4_HC_POST` with an identity comb (`src[3] == nullptr`) into one kernel, counting 160
+launches per token removed. Upstream already fuses the same chain: `ggml_cuda_try_fuse` matches
+`UNARY(SIGMOID) -> SCALE -> DSV4_HC_POST` (and `SCALE -> SIGMOID -> SCALE`) and runs it through
+`dsv4_hc_post<has_comb, /*gated=*/true>` in `dsv4-hc.cu`, which also handles a comb, BF16 and every architecture. 98's
+check came first in `ggml_cuda_try_fuse`, so it only pre-empted upstream's fusion for the identity-comb F32 case, not
+three separate kernels.
 
-As contributed, the kernel computed `scale / (1 + exp(-x))`. The CUDA build uses `-use_fast_math`, under which that is a
-`div.approx`, while `op_sigmoid` followed by SCALE is `rcp.approx` then a multiply. It now computes
-`scale * (1 / (1 + exp(-x)))`, the same form patch 23 uses for the same reason. Compiled to PTX for `sm_60` with the
-build's flags, the gate matches the unfused ops instruction for instruction, and the `residual + block_out * w` step is
-one `fma.rn` in the fused kernel, in the unfused `DSV4_HC_POST`, and in upstream's gated variant, so operand order does
-not matter. The one remaining difference is that SCALE runs `fma(scale, s, 0)` where this kernel runs a `mul`, which can
-differ only in the sign of an exact zero (upstream's fused path has the same `mul`).
-
-**Upstream already fuses this chain.** `ggml_cuda_try_fuse` matches `UNARY(SIGMOID) -> SCALE -> DSV4_HC_POST` (and the
-`SCALE -> SIGMOID -> SCALE` form) and runs it through `dsv4_hc_post<has_comb, /*gated=*/true>`, which also handles a comb,
-BF16 and every architecture. This patch's check comes earlier in `ggml_cuda_try_fuse`, so it takes the identity-comb F32
-case first. What it adds is computing the gate once per `(token, stream)` and vectorized float4 stores, instead of once
-per element. That has not been measured, so this is a retirement candidate. `GGML_CUDA_QWEN4_HC_POST_FUSE=0` turns it
-off, which hands the chain back to upstream's fusion, not to three separate kernels.
+As contributed, its gate was `scale / (1 + exp(-x))`, which under the build's `-use_fast_math` is a `div.approx` where
+`op_sigmoid` + SCALE (and upstream's gated kernel) are `rcp.approx` then a multiply. Corrected to
+`scale * (1 / (1 + exp(-x)))`, it matched the unfused ops instruction for instruction in `sm_60` PTX, and the
+`residual + block_out * w` step was one `fma.rn` in all three paths. At that point its only difference from upstream was
+computing the gate once per `(token, stream)` with float4 stores, never measured, so it was retired under the
+"fixed upstream, delete it" rule. `GGML_CUDA_QWEN4_HC_POST_FUSE` went with it. If a P100 run ever shows the per-row
+gate is worth having, the place for it is upstream's `dsv4_hc_post` kernel, not a second matcher in front of it.
 
 ### 99 · `p60-qwen4exp-megat` — `sm_60` — **added at `00c5b836c`, not compiled**
 

@@ -1,6 +1,6 @@
 # llama-cpp-pascal-patches (`master` @ `00c5b836c`)
 
-85-patch performance stack for [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) targeting NVIDIA Tesla P100 (`GP100`, `sm_60`), rebased onto `master` (`00c5b836c6a6e4ba8ce16d5f3c3632da7a8fc560`) at exact context (`patch -p1 -F0`, zero fuzz, zero offset). Patches `01`-`94` compile for `sm_60` and `60;86` with CUDA 12.8 at this ref; the five qwen4exp patches `95`-`99` were added afterwards and have **not** been compiled (see Verification Status).
+84-patch performance stack for [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) targeting NVIDIA Tesla P100 (`GP100`, `sm_60`), rebased onto `master` (`00c5b836c6a6e4ba8ce16d5f3c3632da7a8fc560`) at exact context (`patch -p1 -F0`, zero fuzz, zero offset). Patches `01`-`94` compile for `sm_60` and `60;86` with CUDA 12.8 at this ref; the qwen4exp patches `95`-`97` and `99` were added afterwards and have **not** been compiled (see Verification Status).
 
 Not a fork: one `.patch` file per change, applied in numeric order with zero fuzz. Unofficial, unaffiliated with the llama.cpp project, MIT. The P60 block (52-89) is a port and retune of [Mrinohk/qwen36-p100-patches](https://github.com/Mrinohk/qwen36-p100-patches) and [qr0n/p100-llama-cpp](https://github.com/qr0n/p100-llama-cpp) work for the same cards; **90-92** are adopted from [junkgpulab/llama.cpp-p100](https://github.com/junkgpulab/llama.cpp-p100).
 
@@ -10,7 +10,7 @@ Not a fork: one `.patch` file per change, applied in numeric order with zero fuz
 ## Quick Start
 
 ```bash
-# Dry-run check (clones llama.cpp @ 00c5b836c and verifies 85/85 patches apply cleanly at -F0)
+# Dry-run check (clones llama.cpp @ 00c5b836c and verifies 84/84 patches apply cleanly at -F0)
 ./scripts/patch-llama.sh --check
 
 # Apply and build for Tesla P100 (sm_60)
@@ -86,14 +86,15 @@ All **80 surviving patches** (`01` through `94`, with `04` retired) apply cleanl
 
 ---
 
-### 2. qwen4exp Patches (`95`-`99`)
+### 2. qwen4exp Patches (`95`-`97`, `99`)
 
 Added on top of the re-pinned set and re-cut at exact context at `00c5b836c`. They were contributed with no measurements, and here they were applied and checked by identifier sweep only, **not compiled**.
+
+**Retired `98-cuda-fuse-hc-post-sigmoid` (same day it was added).** It fused `SIGMOID -> SCALE -> DSV4_HC_POST` (identity comb) into one kernel, but upstream at `00c5b836c` already fuses that chain in `ggml_cuda_try_fuse` through `dsv4_hc_post<has_comb, /*gated=*/true>`, which also covers a non-identity comb, BF16 and every architecture. Once 98's gate was corrected to match `op_sigmoid` + SCALE, the two computed the same result; 98's only remaining difference (gate computed once per row, float4 stores) was never measured. With it removed, qwen4exp's `hc_combine` runs through upstream's fusion. Nothing else in the set referenced it, and 99 was re-cut (only its `index` line changed).
 
 - **`95-qwen4exp-hc-fold-merged`** (`model`): extends 42's opt-in hyper-connection fold (`LLAMA_QWEN4EXP_HC_FOLD=1`) to the merged `hc_*_down_inject` weights and the MTP head's `hc_head_down`, skips weights a model does not have, and drops the runtime `1/hc` scale on a merged weight that was pre-scaled.
 - **`96-p60-qwen4exp-gdn`** (`sm_60`): a persistent single-token GDN layer half for qwen4exp. Its input is the HC-mixed (already normalised) activation, it uses merged Q8_0 `qkv+z` and `beta+alpha` weights and a sigmoid output gate, and it writes the half's output without the residual add. Off with `GGML_CUDA_P60_QWEN4_GDN=0` (or `GGML_CUDA_P60_GDN_HALF=0`).
 - **`97-p60-qwen4exp-moe`** (`sm_60`): the matching persistent single-token MoE half. IQ4_XS, Q4_K or Q5_K expert gate/up and down, Q8_0 shared expert, no norm, no residual add. Off with `GGML_CUDA_P60_QWEN4_MOE=0`.
-- **`98-cuda-fuse-hc-post-sigmoid`** (`CUDA`, all archs): fuses `SIGMOID -> SCALE -> DSV4_HC_POST` (identity comb) into one kernel. The gate is computed as `scale * (1 / (1 + exp(-x)))`, `op_sigmoid` followed by SCALE's multiply, so it compiles to the same instructions as the unfused ops under `-use_fast_math`. **Upstream already fuses this same chain** (`dsv4_hc_post<…, gated>`, BF16 and comb included); 98 is checked first in `ggml_cuda_try_fuse` and takes the identity-comb F32 case. Its only difference is computing the gate once per row instead of per element, which is unmeasured, so 98 is a retirement candidate. Off with `GGML_CUDA_QWEN4_HC_POST_FUSE=0`.
 - **`99-p60-qwen4exp-megat`** (`sm_60`): extends 96 and 97 to 1-6 tokens (MTP verify), including rollback snapshots, through the multi-token kernels in `p60-mega-t.cu`, and routes `GGML_CUDA_P60_INVAR` through them instead of refusing it. Multi-token MoE takes Q4_K or Q5_K gate/up and Q5_K or Q6_K down. Honours `GGML_CUDA_P60_MEGAT=0`.
 
 ---
@@ -139,14 +140,14 @@ These were in the published `7a7142b20` set. Most only show up when a patch is c
 
 Run on a CPU-only machine with CUDA 12.8 (no GPU), against `00c5b836c`:
 
-- **Clean-room apply (`./scripts/patch-llama.sh --check`)**: `85 / 85` patches applied (`63` files touched), `0` failed, `0` shifted hunks.
-- **Patches `95`-`99`**: apply-tested, tree identity, identifier sweep (every helper, field and op they use exists, and their calls match the `p60-mega-t.cu` entry points) and knob sweep only. **Not compiled** - the build, link and test results below are for `01`-`94`.
+- **Clean-room apply (`./scripts/patch-llama.sh --check`)**: `84 / 84` patches applied (`63` files touched), `0` failed, `0` shifted hunks.
+- **Patches `95`-`97`, `99`**: apply-tested, tree identity, identifier sweep (every helper, field and op they use exists, and their calls match the `p60-mega-t.cu` entry points) and knob sweep only. **Not compiled** - the build, link and test results below are for `01`-`94`.
 - **Tree identity**: the tree produced by applying the patch files to a fresh clone is byte-identical to the one-commit-per-patch branch they were cut from, and that is the tree compiled below.
 - **CUDA build, `sm_60`**: `ggml-cuda` compiles with no errors and no warnings; every target of the project (107 binaries, including `llama-server`, `llama-cli`, `llama-bench`, `llama-perplexity`, `test-backend-ops`) builds and links (against the toolkit's `libcuda` stub, since there is no driver).
 - **CUDA build, `60;86`**: `ggml-cuda` compiles with no errors and no warnings, so 94's multi-arch fix still holds.
 - **Host syntax check**: every non-CUDA source the set touches (`common/sampling.cpp`, `ggml-backend.cpp`, `llama.cpp`, `llama-context.cpp`, `llama-graph.cpp`, `llama-model.cpp`, `llama-sampler.cpp`, `models/qwen35.cpp`, `models/qwen35moe.cpp`, `models/qwen4exp.cpp`, `tests/test-backend-ops/fusion.cpp`) passes `g++ -fsyntax-only -std=c++17`.
 - **Test groups (`test-backend-ops --check-groups`)**: all 34,801 cases are registered from the file of their group, including the moved `test_p60_*` cases.
-- **Knob sweep (`./benchmarks/knob-sweep.sh`)**: `78 / 79` environment knobs read in the patched tree (sole expected intra-set removal: `GGML_CUDA_P60_MEGA_GRAPHS`, introduced in `85` and removed in `86`).
+- **Knob sweep (`./benchmarks/knob-sweep.sh`)**: `77 / 78` environment knobs read in the patched tree (sole expected intra-set removal: `GGML_CUDA_P60_MEGA_GRAPHS`, introduced in `85` and removed in `86`).
 - **Not run (needs a P100)**: `test-backend-ops` per op against stock, `llama-bench`, `benchmarks/det-logits.sh`, `benchmarks/kld-gate.sh`, `benchmarks/mtp-ab.sh`. Until they are, treat the throughput numbers in [docs/results.md](docs/results.md) as belonging to the previous ref. The open questions for that run: whether 23 still fires on Qwen3.5/3.6 now that upstream's GDN prologue exists, what upstream's gate-split loop does to 09's 1- and 2-warp variants, and how P100 prefill compares between upstream's GDN prologue kernel and 72's chunked kernel.
 
 Further documentation: [docs/patches.md](docs/patches.md), [docs/results.md](docs/results.md), [CONTRIBUTING.md](CONTRIBUTING.md), [RELEASING.md](RELEASING.md).
