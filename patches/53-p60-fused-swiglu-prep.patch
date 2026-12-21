@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/common-context.cuh b/ggml/src/ggml-cuda/common-context.cuh
-index 56a0fe1..4f27a12 100644
+index 1afa45a..619b713 100644
 --- a/ggml/src/ggml-cuda/common-context.cuh
 +++ b/ggml/src/ggml-cuda/common-context.cuh
-@@ -230,15 +230,20 @@ struct ggml_backend_cuda_context {
+@@ -232,15 +232,20 @@ struct ggml_backend_cuda_context {
          gdn_rows_src = nullptr;
      }
  
@@ -32,7 +32,7 @@ index 56a0fe1..4f27a12 100644
  
      // Forget the key, keep the buffer.  Called at the top of every graph computation.
      void q8_1_cache_clear() {
-@@ -247,10 +252,12 @@ struct ggml_backend_cuda_context {
+@@ -249,10 +254,12 @@ struct ggml_backend_cuda_context {
          q8_1_cache_stream = nullptr;
          q8_1_cache_size   = 0;
  
@@ -49,7 +49,7 @@ index 56a0fe1..4f27a12 100644
      }
  
      void q8_1_cache_free() {
-@@ -259,10 +266,12 @@ struct ggml_backend_cuda_context {
+@@ -261,10 +268,12 @@ struct ggml_backend_cuda_context {
              q8_1_cache_mem = nullptr;
              q8_1_cache_cap = 0;
          }

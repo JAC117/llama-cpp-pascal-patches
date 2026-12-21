@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/common-context.cuh b/ggml/src/ggml-cuda/common-context.cuh
-index eb60d01..fc63c97 100644
+index c73bf6b..9502b0e 100644
 --- a/ggml/src/ggml-cuda/common-context.cuh
 +++ b/ggml/src/ggml-cuda/common-context.cuh
-@@ -202,6 +202,24 @@ struct ggml_backend_cuda_context {
+@@ -204,6 +204,24 @@ struct ggml_backend_cuda_context {
      size_t              q8_1_cache_size   = 0;
      int64_t             q8_1_cache_s[4]   = { 0, 0, 0, 0 };
  
@@ -466,10 +466,10 @@ index ea40355..cf89245 100644
  // same op, but writes the snapshot(s) into the cache instead of dst (see ggml_cuda_try_gdn_cache_fusion)
  void ggml_cuda_op_gated_delta_net_fused_cache(ggml_backend_cuda_context & ctx, ggml_tensor * dst,
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index ffa7b82..4f6d6b7 100644
+index 6eeabb1..03a9b67 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
-@@ -2666,6 +2666,10 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
+@@ -2668,6 +2668,10 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
      const bool integrated            = ggml_cuda_info().devices[cuda_ctx->device].integrated;
  
      ggml_cuda_stream_context & stream_ctx = cuda_ctx->stream_context();
@@ -480,7 +480,7 @@ index ffa7b82..4f6d6b7 100644
      bool                         is_concurrent_event_active = false;
      ggml_cuda_concurrent_event * concurrent_event           = nullptr;
      bool                         should_launch_concurrent_events = false;
-@@ -2817,7 +2821,12 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
+@@ -2819,7 +2823,12 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
  
                  ggml_cuda_internal_async_join(*cuda_ctx, node);
  

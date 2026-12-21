@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
-index 8cd9a72..02bf503 100644
+index 10080f4..240694b 100644
 --- a/ggml/src/ggml-cuda/mmvq.cu
 +++ b/ggml/src/ggml-cuda/mmvq.cu
-@@ -1986,6 +1986,133 @@ static bool mul_mat_vec_q8_0_staged_try(const ggml_tensor * src0, const ggml_ten
+@@ -1908,6 +1908,133 @@ static bool mul_mat_vec_q8_0_staged_try(const ggml_tensor * src0, const ggml_ten
      return true;
  }
  
@@ -136,7 +136,7 @@ index 8cd9a72..02bf503 100644
  void ggml_cuda_mul_mat_vec_q(
          ggml_backend_cuda_context & ctx, const ggml_tensor * src0, const ggml_tensor * src1, const ggml_tensor * ids, ggml_tensor * dst,
          const ggml_cuda_mm_fusion_args_host * fusion) {
-@@ -2199,6 +2326,9 @@ void ggml_cuda_mul_mat_vec_q(
+@@ -2121,6 +2248,9 @@ void ggml_cuda_mul_mat_vec_q(
      if (mul_mat_vec_q8_0_staged_try(src0, src1, ids, dst, fusion, (const char *) src1_q8_1_d, stream)) {
          return;
      }

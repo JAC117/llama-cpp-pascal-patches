@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
-index 035d654..8cd9a72 100644
+index 462a00c..10080f4 100644
 --- a/ggml/src/ggml-cuda/mmvq.cu
 +++ b/ggml/src/ggml-cuda/mmvq.cu
-@@ -1867,6 +1867,125 @@ static void mul_mat_vec_q_switch_type(
+@@ -1789,6 +1789,125 @@ static void mul_mat_vec_q_switch_type(
      }
  }
  
@@ -128,7 +128,7 @@ index 035d654..8cd9a72 100644
  void ggml_cuda_mul_mat_vec_q(
          ggml_backend_cuda_context & ctx, const ggml_tensor * src0, const ggml_tensor * src1, const ggml_tensor * ids, ggml_tensor * dst,
          const ggml_cuda_mm_fusion_args_host * fusion) {
-@@ -2077,6 +2196,10 @@ void ggml_cuda_mul_mat_vec_q(
+@@ -1999,6 +2118,10 @@ void ggml_cuda_mul_mat_vec_q(
  
      const int64_t ids_stride = ids ? ids->nb[1] / ggml_type_size(ids->type) : 0;
  

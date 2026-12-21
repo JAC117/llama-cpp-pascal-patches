@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/common-context.cuh b/ggml/src/ggml-cuda/common-context.cuh
-index ea194e6..202ddce 100644
+index 86bb1d0..45a8507 100644
 --- a/ggml/src/ggml-cuda/common-context.cuh
 +++ b/ggml/src/ggml-cuda/common-context.cuh
-@@ -180,6 +180,8 @@ static inline ggml_tensor * ggml_cuda_convert_scratch(const ggml_tensor * produc
+@@ -182,6 +182,8 @@ static inline ggml_tensor * ggml_cuda_convert_scratch(const ggml_tensor * produc
  }
  
  struct ggml_backend_cuda_context {
@@ -26,10 +26,10 @@ index b589e1f..8aef0fe 100644
  #if defined(GGML_USE_HIP) && (defined(__GFX9__) || defined(__GFX8__))
      return 64;
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index c60e276..c099485 100644
+index 9cdd3a0..6a6c6b6 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
-@@ -2939,6 +2939,15 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend,
+@@ -2941,6 +2941,15 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend,
  
      ggml_cuda_set_device(cuda_ctx->device);
  
@@ -46,10 +46,10 @@ index c60e276..c099485 100644
      // reuse for a different tensor, so it must not outlive the graph that filled it
      cuda_ctx->q8_1_cache_clear();
 diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
-index 02bf503..bf88679 100644
+index 240694b..ca33904 100644
 --- a/ggml/src/ggml-cuda/mmvq.cu
 +++ b/ggml/src/ggml-cuda/mmvq.cu
-@@ -2120,6 +2120,27 @@ void ggml_cuda_mul_mat_vec_q(
+@@ -2042,6 +2042,27 @@ void ggml_cuda_mul_mat_vec_q(
      GGML_ASSERT(        dst->type  == GGML_TYPE_F32 || dst->type  == GGML_TYPE_BF16);
      GGML_ASSERT(!ids || ids->type  == GGML_TYPE_I32); // Optional, used for batched GGML_MUL_MAT_ID.
  
@@ -78,10 +78,10 @@ index 02bf503..bf88679 100644
          return;
      }
 diff --git a/src/llama-context.cpp b/src/llama-context.cpp
-index 7cce597..7888f88 100644
+index 5822148..800b9e6 100644
 --- a/src/llama-context.cpp
 +++ b/src/llama-context.cpp
-@@ -2292,9 +2292,19 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
+@@ -2298,9 +2298,19 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
      // in order to correctly reuse a graph, it's full topology has to be uniquely determined by these parameters
      const auto gparams = graph_params(res, ubatch, mctx, gtype);
  
@@ -102,7 +102,7 @@ index 7cce597..7888f88 100644
      }
  
      if (hit) {
-@@ -2330,6 +2340,16 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
+@@ -2336,6 +2346,16 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
              return nullptr;
          }
  

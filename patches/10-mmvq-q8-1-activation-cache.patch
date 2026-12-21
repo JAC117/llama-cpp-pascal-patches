@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/common-context.cuh b/ggml/src/ggml-cuda/common-context.cuh
-index 5d581c0..eb60d01 100644
+index 1ebd9b6..c73bf6b 100644
 --- a/ggml/src/ggml-cuda/common-context.cuh
 +++ b/ggml/src/ggml-cuda/common-context.cuh
-@@ -184,6 +184,42 @@ struct ggml_backend_cuda_context {
+@@ -186,6 +186,42 @@ struct ggml_backend_cuda_context {
      std::string name;
      cudaEvent_t copy_event = nullptr;
  
@@ -46,10 +46,10 @@ index 5d581c0..eb60d01 100644
      cublasHandle_t cublas_handles[GGML_CUDA_MAX_DEVICES][GGML_CUDA_MAX_STREAMS] = {};
      void * cublas_workspaces[GGML_CUDA_MAX_DEVICES][GGML_CUDA_MAX_STREAMS] = {};
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index e57a2c3..ffa7b82 100644
+index 1fca744..6eeabb1 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
-@@ -1019,6 +1019,8 @@ ggml_backend_cuda_context::~ggml_backend_cuda_context() {
+@@ -1026,6 +1026,8 @@ ggml_backend_cuda_context::~ggml_backend_cuda_context() {
      std::unique_lock<std::mutex> lock(ggml_cuda_lock);
      ggml_cuda_lock_cv.wait(lock, []{ return ggml_cuda_lock_counter.load(std::memory_order_relaxed) == 0; });
  
@@ -58,7 +58,7 @@ index e57a2c3..ffa7b82 100644
      if (copy_event != nullptr) {
          CUDA_CHECK(cudaEventDestroy(copy_event));
      }
-@@ -2917,6 +2919,10 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend,
+@@ -2919,6 +2921,10 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend,
  
      ggml_cuda_set_device(cuda_ctx->device);
  
@@ -70,10 +70,10 @@ index e57a2c3..ffa7b82 100644
      bool cuda_graph_update_required = false;
      const void * graph_key = nullptr;
 diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
-index c84c198..6c891ea 100644
+index 5b2a262..12ba22d 100644
 --- a/ggml/src/ggml-cuda/mmvq.cu
 +++ b/ggml/src/ggml-cuda/mmvq.cu
-@@ -1894,14 +1894,67 @@ void ggml_cuda_mul_mat_vec_q(
+@@ -1816,14 +1816,67 @@ void ggml_cuda_mul_mat_vec_q(
      const int64_t ne10_padded = GGML_PAD(ne10, MATRIX_ROW_PADDING);
      // [TAG_CONVERT_SCRATCH] the producer of src1 may have written the q8_1 rows already
      const void * src1_q8_1_d = ggml_cuda_convert_lookup(ctx, src1, GGML_TYPE_Q8_1);

@@ -358,10 +358,10 @@ index 24d8518..582c592 100644
      if (cgraph->nodes[i]->op == GGML_OP_UNARY || cgraph->nodes[i]->op == GGML_OP_SOFT_MAX ||
              cgraph->nodes[i]->op == GGML_OP_ARGSORT) {
 diff --git a/ggml/src/ggml-cuda/norm.cu b/ggml/src/ggml-cuda/norm.cu
-index b1f136c..dc9d25f 100644
+index 5c8f7bc..03cb1f3 100644
 --- a/ggml/src/ggml-cuda/norm.cu
 +++ b/ggml/src/ggml-cuda/norm.cu
-@@ -518,6 +518,147 @@ static __global__ void l2_clip_f32(
+@@ -518,6 +518,147 @@ static __global__ void __launch_bounds__(block_size, 1) l2_clip_f32(
      }
  }
  

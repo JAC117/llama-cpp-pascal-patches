@@ -5,12 +5,23 @@ adopted from the junkgpulab fork (90-92), a build-hygiene cleanup (93), and Wind
 portability (94); the application order is the file numbering. Order matters: several touch the same files,
 and later ones build on earlier ones. The tag is recorded once, in the top-level README.
 
-**This branch targets llama.cpp `master` (`3e09b6332`)** - all **80 patches** (`01` through `94`, `04` retired) are
-regenerated against `3e09b6332076c062356d4fd3201247cb2d2b8d7d` and verified in numeric order at zero fuzz
+**This branch targets llama.cpp `master` (`00c5b836c`)** - all **80 patches** (`01` through `94`, `04` retired) are
+regenerated against `00c5b836c6a6e4ba8ce16d5f3c3632da7a8fc560` and verified in numeric order at zero fuzz
 and zero offset (`patch -p1 -F0`, 63 files touched). The clean-room tree is byte-identical to the one-commit-per-patch
 branch it was cut from, and that tree compiles for `sm_60` with CUDA 12.8 (no GPU was available, so nothing was run).
 The knob sweep (`benchmarks/knob-sweep.sh`) resolves 75 of 76 environment variables; its only miss is
 `GGML_CUDA_P60_MEGA_GRAPHS`, introduced by 85 and deleted by 86 in the same set.
+
+### What `master` (`00c5b836c`) moved past `3e09b6332`
+
+| upstream change | what it did to the set |
+|---|---|
+| `60623daf3` (#35142) one runtime MMVQ launch instead of per-column `calc_launch_params` / `mul_mat_vec_q_switch_fusion` | **09** re-ported: `small_k` is computed once as a warp count (0/1/2) and the 1- and 2-warp `mul_mat_vec_q` instances are launched explicitly; other devices get `1`, the same instance as upstream's `true` |
+| `f8de65784` (#34667) `__launch_bounds__(block_size, 1)` on `rms_norm_f32` | **19** keeps its `do_pre_add` parameter on the bounded kernel; its scalar launches use the same block sizes |
+| `cf11ccf42` (#35301) MoE-cache warmup in `sched_reserve` | **22**'s slot guard follows the warmup; the warmup fills the cache's own buffers, so the slots are unaffected |
+| `223a76a1f` (#35314) mul_mat path for K <= 8 | no effect: the P60 matvecs never see K that small |
+
+The other 77 patches merged cleanly; 34 patch files changed in all.
 
 ### What `master` (`3e09b6332`) moved past `7a7142b20`
 

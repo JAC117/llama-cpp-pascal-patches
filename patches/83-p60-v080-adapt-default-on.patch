@@ -190,10 +190,10 @@ index 4f897d0..912f1ce 100644
      const ggml_tensor * src0, const ggml_tensor * src1, const ggml_tensor * ids, ggml_tensor * dst,
      const ggml_cuda_mm_fusion_args_host * fusion);
 diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
-index bf88679..20aeac6 100644
+index ca33904..126d725 100644
 --- a/ggml/src/ggml-cuda/mmvq.cu
 +++ b/ggml/src/ggml-cuda/mmvq.cu
-@@ -1953,10 +1953,10 @@ static __global__ void __launch_bounds__(4*WARP_SIZE, 1) mul_mat_vec_q8_0_staged
+@@ -1875,10 +1875,10 @@ static __global__ void __launch_bounds__(4*WARP_SIZE, 1) mul_mat_vec_q8_0_staged
  }
  
  // Takes the single-column dense Q8_0 case when the staged kernel above reproduces stock exactly; returns false otherwise.
@@ -206,7 +206,7 @@ index bf88679..20aeac6 100644
          (getenv("GGML_CUDA_P60_Q8_STAGED") == nullptr || atoi(getenv("GGML_CUDA_P60_Q8_STAGED")) != 0);
      if (!enabled || src0->type != GGML_TYPE_Q8_0 || ids != nullptr) {
          return false;
-@@ -1966,7 +1966,7 @@ static bool mul_mat_vec_q8_0_staged_try(const ggml_tensor * src0, const ggml_ten
+@@ -1888,7 +1888,7 @@ static bool mul_mat_vec_q8_0_staged_try(const ggml_tensor * src0, const ggml_ten
      }
      const int cc = ggml_cuda_info().devices[ggml_cuda_get_device()].cc;
      if (!GGML_CUDA_CC_IS_NVIDIA(cc) || cc >= GGML_CUDA_CC_DP4A || get_device_table_id(cc) != MMVQ_PARAMETERS_GENERIC ||
@@ -215,7 +215,7 @@ index bf88679..20aeac6 100644
          return false;
      }
      const int64_t ne00 = src0->ne[0], ne01 = src0->ne[1];
-@@ -1986,133 +1986,6 @@ static bool mul_mat_vec_q8_0_staged_try(const ggml_tensor * src0, const ggml_ten
+@@ -1908,133 +1908,6 @@ static bool mul_mat_vec_q8_0_staged_try(const ggml_tensor * src0, const ggml_ten
      return true;
  }
  
@@ -349,7 +349,7 @@ index bf88679..20aeac6 100644
  void ggml_cuda_mul_mat_vec_q(
          ggml_backend_cuda_context & ctx, const ggml_tensor * src0, const ggml_tensor * src1, const ggml_tensor * ids, ggml_tensor * dst,
          const ggml_cuda_mm_fusion_args_host * fusion) {
-@@ -2347,9 +2220,6 @@ void ggml_cuda_mul_mat_vec_q(
+@@ -2269,9 +2142,6 @@ void ggml_cuda_mul_mat_vec_q(
      if (mul_mat_vec_q8_0_staged_try(src0, src1, ids, dst, fusion, (const char *) src1_q8_1_d, stream)) {
          return;
      }

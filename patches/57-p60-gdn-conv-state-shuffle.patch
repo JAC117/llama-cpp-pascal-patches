@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/common-context.cuh b/ggml/src/ggml-cuda/common-context.cuh
-index 4f27a12..df8110b 100644
+index 619b713..dbcbc66 100644
 --- a/ggml/src/ggml-cuda/common-context.cuh
 +++ b/ggml/src/ggml-cuda/common-context.cuh
-@@ -241,6 +241,35 @@ struct ggml_backend_cuda_context {
+@@ -243,6 +243,35 @@ struct ggml_backend_cuda_context {
          int64_t             nrows  = 0;
          int64_t             s[2]   = { 0, 0 }; // row stride, K
      };
@@ -38,7 +38,7 @@ index 4f27a12..df8110b 100644
      static constexpr int p60_x_cache_n = 4;
      p60_x_cache_entry p60_x_cache[p60_x_cache_n];
      int               p60_x_cache_next = 0;
-@@ -258,6 +287,9 @@ struct ggml_backend_cuda_context {
+@@ -260,6 +289,9 @@ struct ggml_backend_cuda_context {
              e.stream = nullptr;
              e.nrows  = 0;
          }

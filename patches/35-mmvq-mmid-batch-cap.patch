@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/mm.cu b/ggml/src/ggml-cuda/mm.cu
-index ab73945..0553311 100644
+index f4a6191..70bf7a8 100644
 --- a/ggml/src/ggml-cuda/mm.cu
 +++ b/ggml/src/ggml-cuda/mm.cu
-@@ -531,7 +531,7 @@ bool ggml_cuda_mul_mat_id_needs_sync(const ggml_tensor * dst, const int cc) {
+@@ -538,7 +538,7 @@ bool ggml_cuda_mul_mat_id_needs_sync(const ggml_tensor * dst, const int cc) {
          return true;
      }
  
@@ -11,7 +11,7 @@ index ab73945..0553311 100644
          if (ggml_is_quantized(src0->type)) {
              if (dst->ne[2] <= get_mmvq_mmid_max_batch(src0->type, cc)) {
                  return false;
-@@ -586,7 +586,7 @@ static bool ggml_cuda_mul_mat_id(ggml_backend_cuda_context & ctx, ggml_tensor *
+@@ -593,7 +593,7 @@ static bool ggml_cuda_mul_mat_id(ggml_backend_cuda_context & ctx, ggml_tensor *
          const bool use_mmq_few = ggml_cuda_should_use_mmq_few(src0, src1, ids, dst, cc);
  
          static_assert(MMVQ_MAX_BATCH_SIZE == MMVF_MAX_BATCH_SIZE);
@@ -21,7 +21,7 @@ index ab73945..0553311 100644
                  const int mmvq_mmid_max = get_mmvq_mmid_max_batch(src0->type, cc);
                  if (ne2 <= mmvq_mmid_max) {
 diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
-index e22f73c..7fb4f3f 100644
+index 820e5c9..c82f564 100644
 --- a/ggml/src/ggml-cuda/mmvq.cu
 +++ b/ggml/src/ggml-cuda/mmvq.cu
 @@ -315,8 +315,24 @@ static constexpr __host__ __device__ int get_mmvq_mmid_max_batch_rdna4(ggml_type
@@ -86,9 +86,9 @@ index e22f73c..7fb4f3f 100644
  static __global__ void mul_mat_vec_q_moe(
          const void * vx_ptr, const void * vy_ptr, const int32_t * ids_ptr, const ggml_cuda_mm_fusion_args_device fusion,
          ggml_cuda_float_type_t<type_dst> * dst_ptr,
-@@ -1398,6 +1430,11 @@ static void mul_mat_vec_q_moe_launch(
-     const bool has_fusion = fusion.gate != nullptr || fusion.x_bias != nullptr || fusion.gate_bias != nullptr ||
-                             fusion.x_scale != nullptr || fusion.gate_scale != nullptr;
+@@ -1358,6 +1390,11 @@ static void mul_mat_vec_q_moe_launch(
+ 
+     const bool has_fusion = mmvq_has_fusion(fusion);
  
 +    // __launch_bounds__ is compile time, so a batch past the built-in ceiling needs its own
 +    // instantiation; keeping the default one untouched leaves its register budget alone.
@@ -98,7 +98,7 @@ index e22f73c..7fb4f3f 100644
      const auto launch = [&](auto kernel, auto * dst_d) {
          ggml_cuda_kernel_launch(kernel, launch_params,
              vx, vy, ids, fusion, dst_d, ncols_x, nchannels_y, nrows_x,
-@@ -1409,16 +1446,32 @@ static void mul_mat_vec_q_moe_launch(
+@@ -1369,16 +1406,32 @@ static void mul_mat_vec_q_moe_launch(
      switch (type_dst) {
          case GGML_TYPE_F32:
              if (has_fusion) {
@@ -135,7 +135,7 @@ index e22f73c..7fb4f3f 100644
              }
              break;
          default:
-@@ -1437,7 +1490,7 @@ static void mul_mat_vec_q_switch_ncols_dst(
+@@ -1397,7 +1450,7 @@ static void mul_mat_vec_q_switch_ncols_dst(
          const int ids_stride, cudaStream_t stream) {
  
      GGML_ASSERT(ncols_x % ggml_blck_size(type) == 0);
@@ -144,7 +144,7 @@ index e22f73c..7fb4f3f 100644
  
      const uint3 nchannels_y_fd   = ids ? init_fastdiv_values(nchannels_y) : make_uint3(0, 0, 0);
      const uint3 channel_ratio_fd = ids ? make_uint3(0, 0, 0)              : init_fastdiv_values(nchannels_dst / nchannels_x);
-@@ -1833,7 +1886,7 @@ void ggml_cuda_mul_mat_vec_q(
+@@ -1755,7 +1808,7 @@ void ggml_cuda_mul_mat_vec_q(
      GGML_ASSERT(        nb0        == ts_dst);
      GGML_ASSERT(!ids || ids->nb[0] == ggml_type_size(ids->type));
  

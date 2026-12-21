@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/common-context.cuh b/ggml/src/ggml-cuda/common-context.cuh
-index 42e0e0e..10a90d4 100644
+index 9fa537f..21b8e89 100644
 --- a/ggml/src/ggml-cuda/common-context.cuh
 +++ b/ggml/src/ggml-cuda/common-context.cuh
-@@ -378,6 +378,17 @@ struct ggml_backend_cuda_context {
+@@ -380,6 +380,17 @@ struct ggml_backend_cuda_context {
      // Incremented on every (re)allocation so a captured graph holding the old pointer is detected.
      int mmvq_q8_1_epoch = 0;
  
@@ -21,7 +21,7 @@ index 42e0e0e..10a90d4 100644
          for (int i = 0; i < GGML_CUDA_MAX_DEVICES; ++i) {
              mmvq_q8_1_src1[i] = nullptr;
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index 5ec2f61..f525e1c 100644
+index 6096286..3ecb23c 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
 @@ -37,6 +37,7 @@
@@ -32,7 +32,7 @@ index 5ec2f61..f525e1c 100644
  #include "ggml-cuda/norm.cuh"
  #include "ggml-cuda/opt-step-adamw.cuh"
  #include "ggml-cuda/opt-step-sgd.cuh"
-@@ -1023,6 +1024,10 @@ ggml_backend_cuda_context::~ggml_backend_cuda_context() {
+@@ -1030,6 +1031,10 @@ ggml_backend_cuda_context::~ggml_backend_cuda_context() {
  
      q8_1_cache_free();
  
@@ -43,7 +43,7 @@ index 5ec2f61..f525e1c 100644
      if (copy_event != nullptr) {
          CUDA_CHECK(cudaEventDestroy(copy_event));
      }
-@@ -2687,6 +2692,7 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
+@@ -2689,6 +2694,7 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
      if (ggml_cuda_mmvq_p100_body_enabled(ggml_cuda_info().devices[cuda_ctx->device].cc)) {
          cuda_ctx->mmvq_q8_1_invalidate();
      }

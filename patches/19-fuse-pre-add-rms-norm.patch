@@ -121,7 +121,7 @@ index 582c592..d7a2b71 100644
  }
  
 diff --git a/ggml/src/ggml-cuda/norm.cu b/ggml/src/ggml-cuda/norm.cu
-index dc9d25f..417e65d 100644
+index 03cb1f3..85d19ed 100644
 --- a/ggml/src/ggml-cuda/norm.cu
 +++ b/ggml/src/ggml-cuda/norm.cu
 @@ -138,7 +138,7 @@ struct rms_norm_convert_dst {
@@ -130,10 +130,10 @@ index dc9d25f..417e65d 100644
  // T_convert block_q8_1: also write dst as q8_1 rows in the MMVQ src1 layout, same bits as quantize_q8_1
 -template <typename T, int block_size, int vpt, bool do_vec, bool do_multiply = false, bool do_add = false, bool do_scale = false, typename T_add = float, typename T_convert = void>
 +template <typename T, int block_size, int vpt, bool do_vec, bool do_multiply = false, bool do_add = false, bool do_scale = false, typename T_add = float, typename T_convert = void, bool do_pre_add = false>
- static __global__ void rms_norm_f32(const T *     x,
+ static __global__ void __launch_bounds__(block_size, 1) rms_norm_f32(const T *     x,
                                      T *           dst,
                                      const int     ncols,
-@@ -165,8 +165,17 @@ static __global__ void rms_norm_f32(const T *     x,
+@@ -165,8 +165,17 @@ static __global__ void __launch_bounds__(block_size, 1) rms_norm_f32(const T *
                                      const uint3   add_nchannels_packed = make_uint3(0, 0, 0),
                                      const uint3   add_nsamples_packed  = make_uint3(0, 0, 0),
                                      const float   scale_out            = 1.0f,
@@ -152,7 +152,7 @@ index dc9d25f..417e65d 100644
      ggml_cuda_pdl_lc();
      const int nrows = gridDim.x;
      const int row   = blockIdx.x;
-@@ -203,6 +212,18 @@ static __global__ void rms_norm_f32(const T *     x,
+@@ -203,6 +212,18 @@ static __global__ void __launch_bounds__(block_size, 1) rms_norm_f32(const T *
                  addc = add + add_sample * add_stride_sample + add_channel * add_stride_channel + add_row * add_stride_row;
              }
  
@@ -171,7 +171,7 @@ index dc9d25f..417e65d 100644
              if constexpr (do_vec) {
                  const int      ncols4 = ncols / 4;
                  [[maybe_unused]] const float4 * mul4 = (const float4 *) mulc;
-@@ -305,7 +326,13 @@ static __global__ void rms_norm_f32(const T *     x,
+@@ -305,7 +326,13 @@ static __global__ void __launch_bounds__(block_size, 1) rms_norm_f32(const T *
                  float tmp = 0.0f; // partial sum for thread in warp
  
                  for (int col = tid; col < ncols; col += block_size) {
@@ -186,7 +186,7 @@ index dc9d25f..417e65d 100644
                      tmp += xi * xi;
                  }
  
-@@ -316,7 +343,13 @@ static __global__ void rms_norm_f32(const T *     x,
+@@ -316,7 +343,13 @@ static __global__ void __launch_bounds__(block_size, 1) rms_norm_f32(const T *
                  const float scale = rsqrtf(mean + eps);
  
                  for (int col = tid; col < ncols; col += block_size) {

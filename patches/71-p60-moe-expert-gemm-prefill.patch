@@ -1,5 +1,5 @@
 diff --git a/ggml/src/ggml-cuda/mm.cu b/ggml/src/ggml-cuda/mm.cu
-index 8bcc363..beab0e8 100644
+index febafa6..ea497c9 100644
 --- a/ggml/src/ggml-cuda/mm.cu
 +++ b/ggml/src/ggml-cuda/mm.cu
 @@ -8,6 +8,7 @@
@@ -8,9 +8,9 @@ index 8bcc363..beab0e8 100644
  #include "mmvf.cuh"
 +#include "p60-mega.cuh"
  #include "mmvq.cuh"
+ #include "mm-small-k.cuh"
  
- #include <cctype>
-@@ -675,6 +676,9 @@ static bool ggml_cuda_mul_mat_id(ggml_backend_cuda_context & ctx, ggml_tensor *
+@@ -682,6 +683,9 @@ static bool ggml_cuda_mul_mat_id(ggml_backend_cuda_context & ctx, ggml_tensor *
          }
  
          if (ggml_cuda_should_use_mmq(src0->type, cc, ne12, /*n_experts=*/ne02)) {
