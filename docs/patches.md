@@ -8,8 +8,8 @@ and later ones build on earlier ones. The tag is recorded once, in the top-level
 **This branch targets llama.cpp `master` (`d5805a310`)** - all **84 patches** (`01` through `99`, `04` and `98` retired) are
 regenerated against `d5805a310531ead22814f7be4c148252bb0bcb4b` and verified in numeric order at zero fuzz
 and zero offset (`patch -p1 -F0`, 63 files touched). The clean-room tree is byte-identical to the one-commit-per-patch
-branch it was cut from. Its full CUDA 12.8 build is not finished at this ref; 01-94 compiled at the previous pin,
-`00c5b836c` (no GPU was available, so nothing was run). The knob sweep (`benchmarks/knob-sweep.sh`) resolves 77 of 78 environment variables; its only miss is
+branch it was cut from. That tree compiles for `sm_60` and `60;86` with CUDA 12.8 (no GPU was available, so
+nothing was run). The knob sweep (`benchmarks/knob-sweep.sh`) resolves 77 of 78 environment variables; its only miss is
 `GGML_CUDA_P60_MEGA_GRAPHS`, introduced by 85 and deleted by 86 in the same set.
 
 ### What `master` (`d5805a310`) moved past `00c5b836c`
@@ -2104,14 +2104,14 @@ Fixes Windows MSVC host-compiler compatibility and multi-architecture CUDA build
 - Replaces GCC-only `__attribute__((unused))` / `__attribute__((used))` with standard C++17 `[[maybe_unused]]` in `p60-mega-x.cu`.
 - Removes `#if defined(__CUDA_ARCH_LIST__) && __CUDA_ARCH_LIST__ == 600` preprocessor guards (and their dead `#else` branches) in P100-only `mmvq-p100-body.cu`, which expanded to a comma-separated list (`600, 860`) and failed to compile under multi-arch builds.
 
-### 95 · `qwen4exp-hc-fold-merged` — `model` — **added at `00c5b836c`, not compiled**
+### 95 · `qwen4exp-hc-fold-merged` — `model` — **added at `00c5b836c`, compiles at `d5805a310`, never run**
 
 Extends 42's opt-in fold of the hyper-connection `1/hc` scale into the weights (`LLAMA_QWEN4EXP_HC_FOLD=1`) to the
 merged `hc_attn_down_inject` / `hc_ffn_down_inject` weights and the MTP head's `hc_head_down`, collecting only the
 weights the model has. `build_hc_mix` drops its runtime `ggml_scale(..., 1/hc)` on a merged weight that was folded.
 No measurements came with it.
 
-### 96 · `p60-qwen4exp-gdn` — `sm_60` — **added at `00c5b836c`, not compiled**
+### 96 · `p60-qwen4exp-gdn` — `sm_60` — **added at `00c5b836c`, compiles at `d5805a310`, never run**
 
 Persistent single-token gated-delta-net layer half for qwen4exp, matched from `blk.N.attn_qkv_gate` to
 `blk.N.ssm_out`. Differences from the Qwen3.5 half (63/87): the input is the already-mixed `hc_mixed`
@@ -2120,7 +2120,7 @@ activation (no RMS norm), beta and alpha come from one merged Q8_0 `ssm_beta_alp
 written without the residual add. `GGML_CUDA_P60_QWEN4_GDN=0` (or `GGML_CUDA_P60_GDN_HALF=0`) turns it off. No
 measurements came with it.
 
-### 97 · `p60-qwen4exp-moe` — `sm_60` — **added at `00c5b836c`, not compiled**
+### 97 · `p60-qwen4exp-moe` — `sm_60` — **added at `00c5b836c`, compiles at `d5805a310`, never run**
 
 The matching persistent single-token MoE half, matched from `blk.N.ffn_gate_inp` to the `ffn_out` add. It takes
 IQ4_XS, Q4_K or Q5_K expert gate/up, IQ4_XS, Q4_K or Q5_K expert down (new `dot_iq4xs_*` and `dot_q4k_chunk` paths;
@@ -2144,7 +2144,7 @@ computing the gate once per `(token, stream)` with float4 stores, never measured
 "fixed upstream, delete it" rule. `GGML_CUDA_QWEN4_HC_POST_FUSE` went with it. If a P100 run ever shows the per-row
 gate is worth having, the place for it is upstream's `dsv4_hc_post` kernel, not a second matcher in front of it.
 
-### 99 · `p60-qwen4exp-megat` — `sm_60` — **added at `00c5b836c`, not compiled**
+### 99 · `p60-qwen4exp-megat` — `sm_60` — **added at `00c5b836c`, compiles at `d5805a310`, never run**
 
 Extends 96 and 97 from one token to 1-6 (the MTP verify batch) through the multi-token kernels in `p60-mega-t.cu`,
 which gain the qwen4exp options (no input norm, merged `ba_q8` rows, sigmoid gate, no residual). The GDN half also
