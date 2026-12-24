@@ -144,28 +144,28 @@ index c63ae51..e673e49 100644
  
  bool ggml_cuda_p60_add_rms_norm_mul(ggml_backend_cuda_context & ctx, ggml_tensor * add0, ggml_tensor * add1,
 diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
-index cde61ea..462a00c 100644
+index 6205c2c..8deb79c 100644
 --- a/ggml/src/ggml-cuda/mmvq.cu
 +++ b/ggml/src/ggml-cuda/mmvq.cu
-@@ -1935,7 +1935,20 @@ void ggml_cuda_mul_mat_vec_q(
-                          ctx.q8_1_cache_s[2]   == s12 &&
-                          ctx.q8_1_cache_s[3]   == s13;
+@@ -1895,7 +1895,20 @@ static const void * mmvq_get_src1_q8_1(ggml_backend_cuda_context & ctx, const gg
+                      ctx.q8_1_cache_s[2]   == s12 &&
+                      ctx.q8_1_cache_s[3]   == s13;
  
--        if (hit) {
-+        // A contiguous view of a contiguous cached tensor at the same address quantizes to the same bytes
-+        // (MUL_MAT_ID reads a norm output through a reshape).
-+        const bool hit_view = !hit && cacheable &&
-+                         ctx.q8_1_cache_mem != nullptr &&
-+                         src1->view_src != nullptr &&
-+                         ctx.q8_1_cache_src1   == src1->view_src &&
-+                         ctx.q8_1_cache_src1->type == src1->type &&
-+                         ctx.q8_1_cache_data   == src1->data &&
-+                         ctx.q8_1_cache_stream == stream &&
-+                         ctx.q8_1_cache_size   == q8_1_size &&
-+                         ctx.q8_1_cache_s[0]   == ne10_padded && ne10_padded == ne10 &&
-+                         ggml_is_contiguous(src1) && ggml_is_contiguous(src1->view_src);
+-    if (hit) {
++    // A contiguous view of a contiguous cached tensor at the same address quantizes to the same bytes
++    // (MUL_MAT_ID reads a norm output through a reshape).
++    const bool hit_view = !hit && cacheable &&
++                     ctx.q8_1_cache_mem != nullptr &&
++                     src1->view_src != nullptr &&
++                     ctx.q8_1_cache_src1   == src1->view_src &&
++                     ctx.q8_1_cache_src1->type == src1->type &&
++                     ctx.q8_1_cache_data   == src1->data &&
++                     ctx.q8_1_cache_stream == stream &&
++                     ctx.q8_1_cache_size   == q8_1_size &&
++                     ctx.q8_1_cache_s[0]   == ne10_padded && ne10_padded == src1->ne[0] &&
++                     ggml_is_contiguous(src1) && ggml_is_contiguous(src1->view_src);
 +
-+        if (hit || hit_view) {
-             src1_q8_1_d = ctx.q8_1_cache_mem;
-         } else if (!cacheable) {
-             char * q8_1_dst = src1_q8_1_scoped.alloc(q8_1_size);
++    if (hit || hit_view) {
+         return ctx.q8_1_cache_mem;
+     }
+ 

@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/fusion.cu b/ggml/src/ggml-cuda/fusion.cu
-index fddcdd6..86e9ede 100644
+index ea4e71c..8143d63 100644
 --- a/ggml/src/ggml-cuda/fusion.cu
 +++ b/ggml/src/ggml-cuda/fusion.cu
-@@ -2744,6 +2744,293 @@ static int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -2908,6 +2908,293 @@ static int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
      return e - i;
  }
  
@@ -296,7 +296,7 @@ index fddcdd6..86e9ede 100644
  // f32 copy of a small bf16 weight (the MTP head's router and shared-expert gate), made once per device; bf16 -> f32 is exact
  static const float * p60_f32_weight(ggml_backend_cuda_context * ctx, const ggml_tensor * t) {
      if (t->type == GGML_TYPE_F32) {
-@@ -3270,6 +3557,17 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
+@@ -3434,6 +3721,17 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
          }
      }
  

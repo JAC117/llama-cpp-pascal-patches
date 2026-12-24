@@ -1,5 +1,5 @@
 diff --git a/src/llama-model.cpp b/src/llama-model.cpp
-index fe3cb00..e1fdcd1 100644
+index ceeb7f2..3bd141f 100644
 --- a/src/llama-model.cpp
 +++ b/src/llama-model.cpp
 @@ -28,6 +28,7 @@

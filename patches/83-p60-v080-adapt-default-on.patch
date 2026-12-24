@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/fusion.cu b/ggml/src/ggml-cuda/fusion.cu
-index 0d90a0d..3711bfa 100644
+index a5b8b0a..8892314 100644
 --- a/ggml/src/ggml-cuda/fusion.cu
 +++ b/ggml/src/ggml-cuda/fusion.cu
-@@ -2495,6 +2495,12 @@ static int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -2659,6 +2659,12 @@ static int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
      }
      // one sequence of T <= 6 tokens; the gdn output holds T rows of attention values + K state snapshots
      const int64_t T = gdn->src[0]->ne[2];
@@ -15,7 +15,7 @@ index 0d90a0d..3711bfa 100644
      const int64_t K = (gdn->ne[1] - T) / 128;
      constexpr int64_t SSN = 128*128*32;
      if (T < 1 || T > 6 || K < 1 || K > 6 || gdn->ne[1] != T + 128*K || norm->src[0]->ne[1] != T) {
-@@ -2631,6 +2637,12 @@ static int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -2795,6 +2801,12 @@ static int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
      int n_softmax = 0, n_div = 0;
      float clamp_min = -INFINITY;
      const int64_t T = norm->src[0]->ne[1];
@@ -28,7 +28,7 @@ index 0d90a0d..3711bfa 100644
      for (int k = i + 2; k < e; k++) {
          const ggml_tensor * t = g->nodes[k];
          cur_t = t;
-@@ -2800,6 +2812,12 @@ static int p60_try_mega_attn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, i
+@@ -2964,6 +2976,12 @@ static int p60_try_mega_attn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, i
      }
      const ggml_tensor * add = g->nodes[e];
      const int64_t T = norm->src[0]->ne[1];
@@ -41,7 +41,7 @@ index 0d90a0d..3711bfa 100644
      if (!qmm || !kmm || !vmm || !omm || !qn || !kn || !qrope || !krope || !ksr || !vsr || !fa || !gmul || eps_q < 0.0f || eps_k < 0.0f ||
              T < 1 || T > 6 || add->src[1] != norm->src[0] || add->src[0] != omm || omm->src[1] != gmul) {
          P60_MEGA_FAIL;
-@@ -2989,6 +3007,45 @@ static bool ggml_cuda_take_deferred_gather(ggml_backend_cuda_context * cuda_ctx,
+@@ -3153,6 +3171,45 @@ static bool ggml_cuda_take_deferred_gather(ggml_backend_cuda_context * cuda_ctx,
  }
  
  // try and fuse nodes and return the number of nodes to skip
@@ -87,7 +87,7 @@ index 0d90a0d..3711bfa 100644
  int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgraph, int i,
                         bool allow_defer) {
      if (int n = ggml_cuda_try_fuse_inkling2(cuda_ctx, cgraph, i)) {
-@@ -3031,7 +3088,7 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
+@@ -3195,7 +3252,7 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
  
      // whole single-token layer halves as one persistent kernel each (p60-mega.cu)
      if (node->op == GGML_OP_RMS_NORM) {
@@ -96,7 +96,7 @@ index 0d90a0d..3711bfa 100644
              getenv("GGML_CUDA_P60_MEGA") != nullptr && atoi(getenv("GGML_CUDA_P60_MEGA")) != 0;
          if (enabled && ggml_cuda_info().devices[cuda_ctx->device].cc == 600) {
              static const bool attn = getenv("GGML_CUDA_P60_ATTN") == nullptr || atoi(getenv("GGML_CUDA_P60_ATTN")) != 0;
-@@ -3051,7 +3108,7 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
+@@ -3215,7 +3272,7 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
      // conv-state shuffle folded into the ssm_conv (see ggml_cuda_p60_conv_state_plan): skip the gather, the concat and the
      // update copies, run the conv with all of it
      {
@@ -105,7 +105,7 @@ index 0d90a0d..3711bfa 100644
              (getenv("GGML_CUDA_P60_FUSE_CONV_STATE") == nullptr || atoi(getenv("GGML_CUDA_P60_FUSE_CONV_STATE")) != 0);
          auto & cs = cuda_ctx->p60_conv_state;
          if (cs.ssm_conv != nullptr) {
-@@ -3070,7 +3127,7 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
+@@ -3234,7 +3291,7 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
  
      // gated_delta_net state gather: skip it, the gdn reads the cache row (returns -1: node elided, nothing to run)
      if (node->op == GGML_OP_GET_ROWS && cuda_ctx->p60_gdn_state_count < cuda_ctx->p60_gdn_state_n) {
@@ -114,7 +114,7 @@ index 0d90a0d..3711bfa 100644
              (getenv("GGML_CUDA_P60_GDN_STATE") == nullptr || atoi(getenv("GGML_CUDA_P60_GDN_STATE")) != 0);
          const ggml_tensor * gdn = enabled ? ggml_cuda_gdn_state_gather_target(cgraph, i) : nullptr;
          if (gdn != nullptr) {
-@@ -3092,7 +3149,7 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
+@@ -3256,7 +3313,7 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
          }
      }
      if (node->op == GGML_OP_ADD && i + 1 < cgraph->n_nodes && cgraph->nodes[i + 1]->op == GGML_OP_RMS_NORM) {
@@ -123,7 +123,7 @@ index 0d90a0d..3711bfa 100644
              getenv("GGML_CUDA_P60_MEGA") != nullptr && atoi(getenv("GGML_CUDA_P60_MEGA")) != 0;
          if (mega && ggml_cuda_info().devices[cuda_ctx->device].cc == 600 &&
                  (p60_try_mega_gdn(cuda_ctx, cgraph, i + 1, true) > 0 || p60_try_mega_moe(cuda_ctx, cgraph, i + 1, true) > 0 ||
-@@ -3718,7 +3775,7 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
+@@ -3882,7 +3939,7 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
      // the reshape node between the two otherwise hides from the match below
      if (node->op == GGML_OP_MUL_MAT && i + 2 < cgraph->n_nodes &&
              cgraph->nodes[i + 1]->op == GGML_OP_RESHAPE && cgraph->nodes[i + 2]->op == GGML_OP_ADD) {
@@ -133,10 +133,10 @@ index 0d90a0d..3711bfa 100644
          ggml_tensor * rs  = cgraph->nodes[i + 1];
          ggml_tensor * add = cgraph->nodes[i + 2];
 diff --git a/ggml/src/ggml-cuda/gated_delta_net.cu b/ggml/src/ggml-cuda/gated_delta_net.cu
-index 53148b8..93320c9 100644
+index 9315c5c..3663be1 100644
 --- a/ggml/src/ggml-cuda/gated_delta_net.cu
 +++ b/ggml/src/ggml-cuda/gated_delta_net.cu
-@@ -553,7 +553,7 @@ static void launch_gated_delta_net(
+@@ -556,7 +556,7 @@ static void launch_gated_delta_net(
      const uint3 neqk1_magic = init_fastdiv_values(neqk1);
      const uint3 rq3_magic   = init_fastdiv_values(rq3);
  
@@ -190,10 +190,10 @@ index 4f897d0..912f1ce 100644
      const ggml_tensor * src0, const ggml_tensor * src1, const ggml_tensor * ids, ggml_tensor * dst,
      const ggml_cuda_mm_fusion_args_host * fusion);
 diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
-index ca33904..126d725 100644
+index 73709d7..f6a7453 100644
 --- a/ggml/src/ggml-cuda/mmvq.cu
 +++ b/ggml/src/ggml-cuda/mmvq.cu
-@@ -1875,10 +1875,10 @@ static __global__ void __launch_bounds__(4*WARP_SIZE, 1) mul_mat_vec_q8_0_staged
+@@ -2172,10 +2172,10 @@ static __global__ void __launch_bounds__(4*WARP_SIZE, 1) mul_mat_vec_q8_0_staged
  }
  
  // Takes the single-column dense Q8_0 case when the staged kernel above reproduces stock exactly; returns false otherwise.
@@ -206,7 +206,7 @@ index ca33904..126d725 100644
          (getenv("GGML_CUDA_P60_Q8_STAGED") == nullptr || atoi(getenv("GGML_CUDA_P60_Q8_STAGED")) != 0);
      if (!enabled || src0->type != GGML_TYPE_Q8_0 || ids != nullptr) {
          return false;
-@@ -1888,7 +1888,7 @@ static bool mul_mat_vec_q8_0_staged_try(const ggml_tensor * src0, const ggml_ten
+@@ -2185,7 +2185,7 @@ static bool mul_mat_vec_q8_0_staged_try(const ggml_tensor * src0, const ggml_ten
      }
      const int cc = ggml_cuda_info().devices[ggml_cuda_get_device()].cc;
      if (!GGML_CUDA_CC_IS_NVIDIA(cc) || cc >= GGML_CUDA_CC_DP4A || get_device_table_id(cc) != MMVQ_PARAMETERS_GENERIC ||
@@ -215,7 +215,7 @@ index ca33904..126d725 100644
          return false;
      }
      const int64_t ne00 = src0->ne[0], ne01 = src0->ne[1];
-@@ -1908,133 +1908,6 @@ static bool mul_mat_vec_q8_0_staged_try(const ggml_tensor * src0, const ggml_ten
+@@ -2205,133 +2205,6 @@ static bool mul_mat_vec_q8_0_staged_try(const ggml_tensor * src0, const ggml_ten
      return true;
  }
  
@@ -349,7 +349,7 @@ index ca33904..126d725 100644
  void ggml_cuda_mul_mat_vec_q(
          ggml_backend_cuda_context & ctx, const ggml_tensor * src0, const ggml_tensor * src1, const ggml_tensor * ids, ggml_tensor * dst,
          const ggml_cuda_mm_fusion_args_host * fusion) {
-@@ -2269,9 +2142,6 @@ void ggml_cuda_mul_mat_vec_q(
+@@ -2491,9 +2364,6 @@ void ggml_cuda_mul_mat_vec_q(
      if (mul_mat_vec_q8_0_staged_try(src0, src1, ids, dst, fusion, (const char *) src1_q8_1_d, stream)) {
          return;
      }

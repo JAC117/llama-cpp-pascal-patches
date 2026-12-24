@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/gated_delta_net.cu b/ggml/src/ggml-cuda/gated_delta_net.cu
-index e52c4bb..53148b8 100644
+index 84255e1..9315c5c 100644
 --- a/ggml/src/ggml-cuda/gated_delta_net.cu
 +++ b/ggml/src/ggml-cuda/gated_delta_net.cu
-@@ -356,6 +356,172 @@ gated_delta_net_cuda(const T *     q,
+@@ -359,6 +359,172 @@ gated_delta_net_cuda(const T *     q,
      }
  }
  
@@ -175,7 +175,7 @@ index e52c4bb..53148b8 100644
  template <typename T, bool KDA, bool keep_rs_t, bool replay = false>
  static void launch_gated_delta_net(
          const T *     q_d, const T *     k_d, const T *     v_d,
-@@ -387,6 +553,21 @@ static void launch_gated_delta_net(
+@@ -390,6 +556,21 @@ static void launch_gated_delta_net(
      const uint3 neqk1_magic = init_fastdiv_values(neqk1);
      const uint3 rq3_magic   = init_fastdiv_values(rq3);
  
@@ -195,5 +195,5 @@ index e52c4bb..53148b8 100644
 +    }
 +
      const ggml_cuda_kernel_launch_params launch_params = ggml_cuda_kernel_launch_params(grid_dims, block_dims, 0, stream);
-     if constexpr (!KDA && !keep_rs_t && std::is_same_v<T, float>) {
+     if constexpr (!KDA && !keep_rs_t) {
          if (prologue) {

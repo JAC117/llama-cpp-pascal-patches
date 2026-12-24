@@ -383,10 +383,10 @@ index 3add758..900b980 100644
  }
  
 diff --git a/tests/test-backend-ops/fusion.cpp b/tests/test-backend-ops/fusion.cpp
-index f5af730..0ff5207 100644
+index e679aa7..8475828 100644
 --- a/tests/test-backend-ops/fusion.cpp
 +++ b/tests/test-backend-ops/fusion.cpp
-@@ -4183,6 +4183,58 @@ struct test_p60_norm_matmul : public test_case {
+@@ -4332,6 +4332,58 @@ struct test_p60_norm_matmul : public test_case {
      }
  };
  
@@ -445,7 +445,7 @@ index f5af730..0ff5207 100644
  #ifdef _MSC_VER
  // Workaround long compile time with msvc
  #pragma optimize("", off)
-@@ -5069,6 +5121,13 @@ void add_eval_cases_fusion(std::vector<std::unique_ptr<test_case>> & test_cases)
+@@ -5269,6 +5321,13 @@ void add_eval_cases_fusion(std::vector<std::unique_ptr<test_case>> & test_cases)
              }
          }
      }

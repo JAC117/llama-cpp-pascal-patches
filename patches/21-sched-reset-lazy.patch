@@ -1,5 +1,5 @@
 diff --git a/ggml/src/ggml-backend.cpp b/ggml/src/ggml-backend.cpp
-index 019f414..0c2085e 100644
+index 2e7e0ed..6ef0101 100644
 --- a/ggml/src/ggml-backend.cpp
 +++ b/ggml/src/ggml-backend.cpp
 @@ -2629,10 +2629,40 @@ void ggml_backend_sched_reset(ggml_backend_sched_t sched) {

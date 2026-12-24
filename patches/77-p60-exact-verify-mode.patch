@@ -12,7 +12,7 @@ index 86bb1d0..45a8507 100644
      std::string name;
      cudaEvent_t copy_event = nullptr;
 diff --git a/ggml/src/ggml-cuda/common.cuh b/ggml/src/ggml-cuda/common.cuh
-index b589e1f..8aef0fe 100644
+index 78409f8..a66c333 100644
 --- a/ggml/src/ggml-cuda/common.cuh
 +++ b/ggml/src/ggml-cuda/common.cuh
 @@ -233,6 +233,9 @@ int ggml_cuda_get_device();
@@ -26,10 +26,10 @@ index b589e1f..8aef0fe 100644
  #if defined(GGML_USE_HIP) && (defined(__GFX9__) || defined(__GFX8__))
      return 64;
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index 9cdd3a0..6a6c6b6 100644
+index 3fc0307..4c9aa96 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
-@@ -2941,6 +2941,15 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend,
+@@ -2971,6 +2971,15 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend,
  
      ggml_cuda_set_device(cuda_ctx->device);
  
@@ -46,10 +46,10 @@ index 9cdd3a0..6a6c6b6 100644
      // reuse for a different tensor, so it must not outlive the graph that filled it
      cuda_ctx->q8_1_cache_clear();
 diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
-index 240694b..ca33904 100644
+index 8f4ed16..73709d7 100644
 --- a/ggml/src/ggml-cuda/mmvq.cu
 +++ b/ggml/src/ggml-cuda/mmvq.cu
-@@ -2042,6 +2042,27 @@ void ggml_cuda_mul_mat_vec_q(
+@@ -2339,6 +2339,27 @@ void ggml_cuda_mul_mat_vec_q(
      GGML_ASSERT(        dst->type  == GGML_TYPE_F32 || dst->type  == GGML_TYPE_BF16);
      GGML_ASSERT(!ids || ids->type  == GGML_TYPE_I32); // Optional, used for batched GGML_MUL_MAT_ID.
  
@@ -78,10 +78,10 @@ index 240694b..ca33904 100644
          return;
      }
 diff --git a/src/llama-context.cpp b/src/llama-context.cpp
-index 5822148..800b9e6 100644
+index 0c1bb25..8b04ce8 100644
 --- a/src/llama-context.cpp
 +++ b/src/llama-context.cpp
-@@ -2298,9 +2298,19 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
+@@ -2348,9 +2348,19 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
      // in order to correctly reuse a graph, it's full topology has to be uniquely determined by these parameters
      const auto gparams = graph_params(res, ubatch, mctx, gtype);
  
@@ -102,7 +102,7 @@ index 5822148..800b9e6 100644
      }
  
      if (hit) {
-@@ -2336,6 +2346,16 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
+@@ -2386,6 +2396,16 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
              return nullptr;
          }
  
@@ -120,10 +120,10 @@ index 5822148..800b9e6 100644
              // ggml_backend_sched_alloc_splits already re-reserves and retries once on its own, so
              // reaching here means this slot's compute buffer cannot be grown to fit; reserving
 diff --git a/src/llama-graph.cpp b/src/llama-graph.cpp
-index 0605fad..88fa9bf 100644
+index 21967fd..f11617c 100644
 --- a/src/llama-graph.cpp
 +++ b/src/llama-graph.cpp
-@@ -3333,20 +3333,43 @@ ggml_tensor * llm_graph_context::build_attn_mha(
+@@ -3409,20 +3409,43 @@ ggml_tensor * llm_graph_context::build_attn_mha(
              v = ggml_cast(ctx0, v, GGML_TYPE_F16);
          }
  

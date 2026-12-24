@@ -5,12 +5,25 @@ adopted from the junkgpulab fork (90-92), a build-hygiene cleanup (93), and Wind
 portability (94), and four qwen4exp patches (95-97, 99; 98 retired); the application order is the file numbering. Order matters: several touch the same files,
 and later ones build on earlier ones. The tag is recorded once, in the top-level README.
 
-**This branch targets llama.cpp `master` (`00c5b836c`)** - all **84 patches** (`01` through `99`, `04` and `98` retired) are
-regenerated against `00c5b836c6a6e4ba8ce16d5f3c3632da7a8fc560` and verified in numeric order at zero fuzz
+**This branch targets llama.cpp `master` (`d5805a310`)** - all **84 patches** (`01` through `99`, `04` and `98` retired) are
+regenerated against `d5805a310531ead22814f7be4c148252bb0bcb4b` and verified in numeric order at zero fuzz
 and zero offset (`patch -p1 -F0`, 63 files touched). The clean-room tree is byte-identical to the one-commit-per-patch
-branch it was cut from. Through `94` that tree compiles for `sm_60` with CUDA 12.8 (no GPU was available, so nothing was
-run); the qwen4exp patches 95-97 and 99 have not been compiled. The knob sweep (`benchmarks/knob-sweep.sh`) resolves 77 of 78 environment variables; its only miss is
+branch it was cut from. Its full CUDA 12.8 build is not finished at this ref; 01-94 compiled at the previous pin,
+`00c5b836c` (no GPU was available, so nothing was run). The knob sweep (`benchmarks/knob-sweep.sh`) resolves 77 of 78 environment variables; its only miss is
 `GGML_CUDA_P60_MEGA_GRAPHS`, introduced by 85 and deleted by 86 in the same set.
+
+### What `master` (`d5805a310`) moved past `00c5b836c`
+
+| upstream change | what it did to the set |
+|---|---|
+| `e251ff1fd` (#34307) groups MMVQ mat-vecs that share `src1` (Volta+ only, off on the P100); `small_k` / `halve_iters` move to `mmvq_flags_ncols_dst_1`, the q8_1 rows to `mmvq_get_src1_q8_1` | **09** returns its warp count from the new function (groups only ever see 0 or 1); **10**'s cache and **55**'s view hit moved into the helper, so grouped launches share them; **29/30** initialize their shared-memory tables before the group's row offset; **12/18/35/58/63** re-anchored |
+| `127699c61` (#34787) BF16 for the GDN prologue and conv-state fusions | **23/24** drop the F32 condition from the prologue assert, **72** re-anchored; **57** follows the templated `ggml_cuda_ssm_conv_state` |
+| `cbaade73f` (#34386) conv-state fusion for any batch length (was 32 tokens) | no change: **57** takes at most 8 new tokens, and **27**'s deferred gather never feeds it (upstream fuses only when the state is read in place) |
+| `2cd6e67b0` (#35431) DP4A MMQ on the MMA data layout, `VDR_*_MMQ` and the old MMQ dot products removed from `vecdotq.cuh` | **30** re-anchored |
+| `fea8bb72b` (#34944) GLU computed in place | no change: the fused gate/up/GLU kernels never write the gate and up outputs |
+| `19941f014` (#35512) reorders the shared expert around in-graph MoE-cache fills | no change found; needs a run with the MoE cache on |
+
+71 of 84 patches are unchanged apart from line numbers and hashes; 13 were ported.
 
 ### What `master` (`00c5b836c`) moved past `3e09b6332`
 

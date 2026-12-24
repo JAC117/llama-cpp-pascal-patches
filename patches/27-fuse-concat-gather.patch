@@ -330,7 +330,7 @@ index b2b6aa1..c061fba 100644
 +
  void ggml_cuda_op_concat(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
 diff --git a/ggml/src/ggml-cuda/fusion.cu b/ggml/src/ggml-cuda/fusion.cu
-index 805fdec..815b918 100644
+index cded79f..9393224 100644
 --- a/ggml/src/ggml-cuda/fusion.cu
 +++ b/ggml/src/ggml-cuda/fusion.cu
 @@ -3,6 +3,7 @@
@@ -341,7 +341,7 @@ index 805fdec..815b918 100644
  #include "cpy.cuh"
  #include "dsv4-hc.cuh"
  #include "fp8.cuh"
-@@ -2219,6 +2220,55 @@ static bool ggml_cuda_node_reads(const ggml_tensor * n, const ggml_tensor * t) {
+@@ -2383,6 +2384,55 @@ static bool ggml_cuda_node_reads(const ggml_tensor * n, const ggml_tensor * t) {
      return false;
  }
  
@@ -397,7 +397,7 @@ index 805fdec..815b918 100644
  // If the deferred GET_ROWS belongs to this gdn, build the fold description for it
  static bool ggml_cuda_take_deferred_gather(ggml_backend_cuda_context * cuda_ctx, const ggml_tensor * gdn,
                                             ggml_cuda_gated_delta_net_fused_gather & out) {
-@@ -2343,38 +2393,52 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
+@@ -2507,38 +2557,52 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
                      break;      // something reads it before gdn does, so it cannot be deferred
                  }
              }

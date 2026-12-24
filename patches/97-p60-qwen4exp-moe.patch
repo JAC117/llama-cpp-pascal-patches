@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/fusion.cu b/ggml/src/ggml-cuda/fusion.cu
-index 86e9ede..cb358a4 100644
+index 8143d63..f52b1a2 100644
 --- a/ggml/src/ggml-cuda/fusion.cu
 +++ b/ggml/src/ggml-cuda/fusion.cu
-@@ -3031,6 +3031,148 @@ static int p60_try_mega_gdn_qwen4(ggml_backend_cuda_context * ctx, ggml_cgraph *
+@@ -3195,6 +3195,148 @@ static int p60_try_mega_gdn_qwen4(ggml_backend_cuda_context * ctx, ggml_cgraph *
      return e - i;
  }
  
@@ -151,7 +151,7 @@ index 86e9ede..cb358a4 100644
  // f32 copy of a small bf16 weight (the MTP head's router and shared-expert gate), made once per device; bf16 -> f32 is exact
  static const float * p60_f32_weight(ggml_backend_cuda_context * ctx, const ggml_tensor * t) {
      if (t->type == GGML_TYPE_F32) {
-@@ -3561,7 +3703,10 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
+@@ -3725,7 +3867,10 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
          static const bool enabled = (getenv("GGML_CUDA_P60_MMVQ") == nullptr || atoi(getenv("GGML_CUDA_P60_MMVQ")) != 0) &&
              (getenv("GGML_CUDA_P60_MEGA") == nullptr || atoi(getenv("GGML_CUDA_P60_MEGA")) != 0);
          if (enabled && ggml_cuda_info().devices[cuda_ctx->device].cc == 600) {

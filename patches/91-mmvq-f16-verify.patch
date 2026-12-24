@@ -21,7 +21,7 @@ index 9fa537f..21b8e89 100644
          for (int i = 0; i < GGML_CUDA_MAX_DEVICES; ++i) {
              mmvq_q8_1_src1[i] = nullptr;
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index 6096286..3ecb23c 100644
+index 3b49a47..b90762c 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
 @@ -37,6 +37,7 @@
@@ -43,7 +43,7 @@ index 6096286..3ecb23c 100644
      if (copy_event != nullptr) {
          CUDA_CHECK(cudaEventDestroy(copy_event));
      }
-@@ -2689,6 +2694,7 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
+@@ -2719,6 +2724,7 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
      if (ggml_cuda_mmvq_p100_body_enabled(ggml_cuda_info().devices[cuda_ctx->device].cc)) {
          cuda_ctx->mmvq_q8_1_invalidate();
      }

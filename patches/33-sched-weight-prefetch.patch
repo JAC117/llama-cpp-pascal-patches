@@ -20,7 +20,7 @@ index 2c8434b..6094e5a 100644
      // Meta backend
      //
 diff --git a/ggml/src/ggml-backend.cpp b/ggml/src/ggml-backend.cpp
-index 0c2085e..605a1b4 100644
+index 6ef0101..bcb0b80 100644
 --- a/ggml/src/ggml-backend.cpp
 +++ b/ggml/src/ggml-backend.cpp
 @@ -20,6 +20,7 @@

@@ -513,7 +513,7 @@ index 0000000..a5411d3
 +void ggml_cuda_mmvq_f16_sm60(
 +    ggml_backend_cuda_context & ctx, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst);
 diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
-index 12ba22d..748c096 100644
+index b26349e..dde9e8b 100644
 --- a/ggml/src/ggml-cuda/mmvq.cu
 +++ b/ggml/src/ggml-cuda/mmvq.cu
 @@ -6,6 +6,7 @@
@@ -524,7 +524,7 @@ index 12ba22d..748c096 100644
  #include "quantize.cuh"
  #include "fusion.cuh"
  #include "unary.cuh"
-@@ -1813,6 +1814,13 @@ void ggml_cuda_mul_mat_vec_q(
+@@ -2097,6 +2098,13 @@ void ggml_cuda_mul_mat_vec_q(
          }
      }
  
@@ -536,5 +536,5 @@ index 12ba22d..748c096 100644
 +    }
 +
      const int64_t ne10_padded = GGML_PAD(ne10, MATRIX_ROW_PADDING);
-     // [TAG_CONVERT_SCRATCH] the producer of src1 may have written the q8_1 rows already
-     const void * src1_q8_1_d = ggml_cuda_convert_lookup(ctx, src1, GGML_TYPE_Q8_1);
+     ggml_cuda_pool_alloc<char> src1_q8_1(ctx.pool());
+     const void * src1_q8_1_d = mmvq_get_src1_q8_1(ctx, src1, src1_q8_1, stream);

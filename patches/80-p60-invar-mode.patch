@@ -1,5 +1,5 @@
 diff --git a/ggml/src/ggml-cuda/common.cuh b/ggml/src/ggml-cuda/common.cuh
-index 8aef0fe..0872813 100644
+index a66c333..e1cef4c 100644
 --- a/ggml/src/ggml-cuda/common.cuh
 +++ b/ggml/src/ggml-cuda/common.cuh
 @@ -233,6 +233,13 @@ int ggml_cuda_get_device();
@@ -17,10 +17,10 @@ index 8aef0fe..0872813 100644
  #define GGML_CUDA_P60_EXACT_TAG 0x50363045
  
 diff --git a/ggml/src/ggml-cuda/fusion.cu b/ggml/src/ggml-cuda/fusion.cu
-index a7b5e83..dc16b4b 100644
+index a5cb866..063edf2 100644
 --- a/ggml/src/ggml-cuda/fusion.cu
 +++ b/ggml/src/ggml-cuda/fusion.cu
-@@ -2557,7 +2557,7 @@ static int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -2721,7 +2721,7 @@ static int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
          return e - i;
      }
      memcpy(&a.eps_norm, norm->op_params, sizeof(float));
@@ -29,7 +29,7 @@ index a7b5e83..dc16b4b 100644
      a.attn_norm = (const float *) nmul->src[1]->data;
      a.qkv = (const char *) qkv->data; a.z = (const char *) z->data; a.out = (const char *) out->data;
      a.alpha = (const float *) alpha->data; a.beta = (const float *) beta->data;
-@@ -2571,7 +2571,7 @@ static int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -2735,7 +2735,7 @@ static int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
      for (int k = 0; k < n_prerun; k++) {
          ggml_cuda_compute_forward(*ctx, prerun[k]);
      }
@@ -38,7 +38,7 @@ index a7b5e83..dc16b4b 100644
          ggml_cuda_p60_mega_gdn(*ctx, a);
      } else {
          ggml_cuda_p60_mega_gdn_t(*ctx, a, (int) T, (int) K, cs_slot, ss_slot);
-@@ -2710,7 +2710,7 @@ static int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -2874,7 +2874,7 @@ static int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
      if (exact) {
          a.router = (const float *) router->data; a.sgate = (const float *) sgate->data;
          ggml_cuda_p60_mega_moe_x(*ctx, a, (int) T);

@@ -1,16 +1,16 @@
-# llama-cpp-pascal-patches (`master` @ `00c5b836c`)
+# llama-cpp-pascal-patches (`master` @ `d5805a310`)
 
-84-patch performance stack for [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) targeting NVIDIA Tesla P100 (`GP100`, `sm_60`), rebased onto `master` (`00c5b836c6a6e4ba8ce16d5f3c3632da7a8fc560`) at exact context (`patch -p1 -F0`, zero fuzz, zero offset). Patches `01`-`94` compile for `sm_60` and `60;86` with CUDA 12.8 at this ref; the qwen4exp patches `95`-`97` and `99` were added afterwards and have **not** been compiled (see Verification Status).
+84-patch performance stack for [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) targeting NVIDIA Tesla P100 (`GP100`, `sm_60`), rebased onto `master` (`d5805a310531ead22814f7be4c148252bb0bcb4b`) at exact context (`patch -p1 -F0`, zero fuzz, zero offset). The CUDA build at this ref is **still in progress**; patches `01`-`94` compiled for `sm_60` and `60;86` with CUDA 12.8 at the previous pin, `00c5b836c` (see Verification Status).
 
 Not a fork: one `.patch` file per change, applied in numeric order with zero fuzz. Unofficial, unaffiliated with the llama.cpp project, MIT. The P60 block (52-89) is a port and retune of [Mrinohk/qwen36-p100-patches](https://github.com/Mrinohk/qwen36-p100-patches) and [qr0n/p100-llama-cpp](https://github.com/qr0n/p100-llama-cpp) work for the same cards; **90-92** are adopted from [junkgpulab/llama.cpp-p100](https://github.com/junkgpulab/llama.cpp-p100).
 
 > [!WARNING]
-> Pre-release. `00c5b836c` is an untagged `master` commit (201 past `v1.2.0`). The set applies cleanly and **compiles** at this ref (see Verification Status), but it was rebased and built on a machine without a GPU: the hardware gates in [RELEASING.md](RELEASING.md) §4 (`test-backend-ops` per op vs stock, `llama-bench`, `det-logits.sh`, the KLD gate) have **not** been run on it. Measured results for the previous release are in [docs/results.md](docs/results.md).
+> Pre-release. `d5805a310` is an untagged `master` commit (315 past `v1.2.0`). The set applies cleanly at this ref, but its full build there is **not finished** (see Verification Status), and it was rebased on a machine without a GPU: the hardware gates in [RELEASING.md](RELEASING.md) §4 (`test-backend-ops` per op vs stock, `llama-bench`, `det-logits.sh`, the KLD gate) have **not** been run on it. Measured results for the previous release are in [docs/results.md](docs/results.md).
 
 ## Quick Start
 
 ```bash
-# Dry-run check (clones llama.cpp @ 00c5b836c and verifies 84/84 patches apply cleanly at -F0)
+# Dry-run check (clones llama.cpp @ d5805a310 and verifies 84/84 patches apply cleanly at -F0)
 ./scripts/patch-llama.sh --check
 
 # Apply and build for Tesla P100 (sm_60)
@@ -24,9 +24,9 @@ Not a fork: one `.patch` file per change, applied in numeric order with zero fuz
 
 ## Summary of Changes
 
-### 1. Rebase onto `llama.cpp` `master` (`7a7142b20` -> `3e09b6332` -> `00c5b836c`)
+### 1. Rebase onto `llama.cpp` `master` (`7a7142b20` -> `3e09b6332` -> `00c5b836c` -> `d5805a310`)
 
-578 upstream commits, 74 of them in `ggml-cuda`, taken in two steps: first to `3e09b6332`, then the 32 commits after it to `00c5b836c` (see the last bullet). Against the new ref the old set applied cleanly for only 13 of 80 patches (161 of 595 hunks rejected), and a 3-way cherry-pick of each patch still conflicted in 35. All 80 are carried; none was retired. Every patch was re-cut from a one-commit-per-patch branch, so each applies at zero fuzz and zero offset at its position.
+692 upstream commits, 91 of them in `ggml-cuda`, taken in three steps: first to `3e09b6332`, then the 32 commits after it to `00c5b836c` and the 114 after that to `d5805a310` (see the last bullets). Against the first ref the old set applied cleanly for only 13 of 80 patches (161 of 595 hunks rejected), and a 3-way cherry-pick of each patch still conflicted in 35. All 80 are carried; none was retired. Every patch was re-cut from a one-commit-per-patch branch, so each applies at zero fuzz and zero offset at its position.
 
 - **`common.cuh` split (`#34725`, `ca230f755`)**: `ggml_backend_cuda_context`, `cu_get_error_str` and `struct ggml_cuda_graph` now live in `common-context.cuh`, `ggml_cuda_dp4a` in `common-math.cuh`, `warp_reduce_*` in `common-reduce.cuh`, `fastdiv` in `common-fastdiv.cuh`. The struct members of 10, 24, 25, 52, 53, 57, 63, 77, 85, 86, 90 and 91 moved to `common-context.cuh`, 01's `vmad` path to `common-math.cuh`, and the files the set creates (`mmvq-p60.cuh`, `p60-mega.cuh`, `p60-mt.cuh`, `p60-mega-x.cuh`, `mmvq-f16.cuh`, `mmvq-f16-sm60.cuh`, `mmvq-p100-body.cuh`) include the split headers instead of `common.cuh`.
 - **Matmul dispatch moved to `mm.cu` (`#34513`, `6b6061a68`)**: `ggml_cuda_mul_mat`, `ggml_cuda_mul_mat_id` and the cuBLAS paths left `ggml-cuda.cu`. 35 (mmid batch cap), 36 (MMVQ column chunks), 51 (cuBLAS algo on Pascal) and 71 (P60 expert GEMM) were re-targeted there; 51 now reads the compute capability from `ctx.device`, since the moved function has no `cc` in scope.
@@ -40,7 +40,11 @@ Not a fork: one `.patch` file per change, applied in numeric order with zero fuz
 - **Skipped MoE slots (`#33618`, `d27064223`)**: `ggml_cuda_launch_mm_ids_helper` now zeroes the output of slots whose expert id is `-1` and lists them before expert 0. 71's P60 expert GEMM passes its output to the helper and offsets its expert bounds by the skipped count.
 - **Tile flash attention reads q4_0 / q8_0 K/V (`#31234`, `fe1563f36`)**: on `sm_60` those caches no longer go through an F16 conversion buffer, so **31**'s chunked conversion no longer applies to its measured case (q4_0 KV). It still bounds the buffer for the other quantized KV types. 31 was hand-ported to upstream's compiled `launch_fattn_mask_to_KV_max` wrapper.
 - **`3e09b6332` -> `00c5b836c`**: 77 of 80 patches carried over with a clean 3-way merge (34 re-cut for shifted context). **09** was re-ported onto upstream's single-launch MMVQ dispatch (`#35142`, `60623daf3`): `small_k` stays a warp count and the 1- and 2-warp kernels are launched explicitly. **19** keeps its pre-add template parameter on the kernel that now has `__launch_bounds__(block_size, 1)` (`#34667`, `f8de65784`). **22**'s slot guard sits after upstream's new MoE-cache warmup (`#35301`, `cf11ccf42`), which fills the cache's own buffers, not the compute buffer. The new small-K matmul path (`#35314`, `223a76a1f`) only takes K <= 8 and never meets the P60 matvecs.
-- **Pinned Commit Fetch (`scripts/patch-llama.sh`)**: `PINNED_COMMIT="00c5b836c"`, `PINNED_SHA="00c5b836c6a6e4ba8ce16d5f3c3632da7a8fc560"`.
+- **`00c5b836c` -> `d5805a310`**: 71 of 84 patches are unchanged apart from line numbers and hashes; 13 were ported. None was retired.
+  - **MMVQ groups (`#34307`, `e251ff1fd`)**: upstream now launches consecutive `MUL_MAT`s on one `src1` together, on Volta and later only, so the P100 keeps running 10 and the P60 paths. It moved the `small_k` choice into `mmvq_flags_ncols_dst_1` and the q8_1 rows into `mmvq_get_src1_q8_1`. **09** now returns its warp count from that function, and a group launch gets the same 0/1 flag as the ungrouped one. **10**'s activation cache and **55**'s view hit moved into the shared helper, so groups in a `60;86` build use the cache too. **29** and **30** fill their shared-memory tables before the group's row offset; **18**, **35**, **58** and **63** were re-anchored.
+  - **BF16 GDN fusions (`#34787`, `127699c61`)**: the prologue now takes BF16, so **23** and **24** dropped the F32 condition from its assert. **57**'s declaration sits next to a `ggml_cuda_ssm_conv_state` that is now a template.
+  - **Conv-state fusion for prompt batches (`#34386`, `cbaade73f`)**: upstream's fusion no longer stops at 32 tokens. **57** only takes up to 8 new tokens. **27**'s deferred gather cannot meet it, because upstream fuses only when the state is read in place.
+- **Pinned Commit Fetch (`scripts/patch-llama.sh`)**: `PINNED_COMMIT="d5805a310"`, `PINNED_SHA="d5805a310531ead22814f7be4c148252bb0bcb4b"`.
 
 <details>
 <summary>Earlier rebase: <code>16f090f92</code> -&gt; <code>7a7142b20</code></summary>
@@ -138,11 +142,11 @@ These were in the published `7a7142b20` set. Most only show up when a patch is c
 
 ## Verification Status
 
-Run on a CPU-only machine with CUDA 12.8 (no GPU), against `00c5b836c`:
+Run on a CPU-only machine with CUDA 12.8 (no GPU). The apply, tree identity and knob results are for `d5805a310`. **The build, link, syntax and test-group results are still those of `00c5b836c`**; the `d5805a310` builds are running and are not confirmed yet.
 
 - **Clean-room apply (`./scripts/patch-llama.sh --check`)**: `84 / 84` patches applied (`63` files touched), `0` failed, `0` shifted hunks.
 - **Patches `95`-`97`, `99`**: apply-tested, tree identity, identifier sweep (every helper, field and op they use exists, and their calls match the `p60-mega-t.cu` entry points) and knob sweep only. **Not compiled** - the build, link and test results below are for `01`-`94`.
-- **Tree identity**: the tree produced by applying the patch files to a fresh clone is byte-identical to the one-commit-per-patch branch they were cut from, and that is the tree compiled below.
+- **Tree identity**: the tree produced by applying the patch files to a fresh clone is byte-identical to the one-commit-per-patch branch they were cut from, and that is the tree being compiled at `d5805a310`.
 - **CUDA build, `sm_60`**: `ggml-cuda` compiles with no errors and no warnings; every target of the project (107 binaries, including `llama-server`, `llama-cli`, `llama-bench`, `llama-perplexity`, `test-backend-ops`) builds and links (against the toolkit's `libcuda` stub, since there is no driver).
 - **CUDA build, `60;86`**: `ggml-cuda` compiles with no errors and no warnings, so 94's multi-arch fix still holds.
 - **Host syntax check**: every non-CUDA source the set touches (`common/sampling.cpp`, `ggml-backend.cpp`, `llama.cpp`, `llama-context.cpp`, `llama-graph.cpp`, `llama-model.cpp`, `llama-sampler.cpp`, `models/qwen35.cpp`, `models/qwen35moe.cpp`, `models/qwen4exp.cpp`, `tests/test-backend-ops/fusion.cpp`) passes `g++ -fsyntax-only -std=c++17`.

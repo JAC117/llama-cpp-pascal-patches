@@ -1,5 +1,5 @@
 diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
-index b2b1c9b..33fe116 100644
+index 1c40c7e..eb3eeb1 100644
 --- a/ggml/src/ggml-cuda/mmvq.cu
 +++ b/ggml/src/ggml-cuda/mmvq.cu
 @@ -716,14 +716,31 @@ static constexpr __host__ __device__ int calc_rows_per_block(ggml_type type, int

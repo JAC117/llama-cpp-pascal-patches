@@ -169,7 +169,7 @@ index 569f0f7..e15f5fd 100644
 +
  void ggml_cuda_dup(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
 diff --git a/ggml/src/ggml-cuda/fusion.cu b/ggml/src/ggml-cuda/fusion.cu
-index 24d8518..582c592 100644
+index 5d131a0..7f80317 100644
 --- a/ggml/src/ggml-cuda/fusion.cu
 +++ b/ggml/src/ggml-cuda/fusion.cu
 @@ -3,6 +3,7 @@
@@ -180,8 +180,8 @@ index 24d8518..582c592 100644
  #include "dsv4-hc.cuh"
  #include "fp8.cuh"
  #include "gated_delta_net.cuh"
-@@ -2008,6 +2009,126 @@ static int ggml_cuda_try_fuse_hc_weights(ggml_backend_cuda_context * cuda_ctx, g
-     return idxs[3] - i;
+@@ -2172,6 +2173,126 @@ static int ggml_cuda_try_fuse_mul_mat_vec_q_group(ggml_backend_cuda_context * cu
+     return n - 1;
  }
  
 +// Sibling fusion: merge a run of identically shaped nodes to cut the number of launches.
@@ -307,7 +307,7 @@ index 24d8518..582c592 100644
  // try and fuse nodes and return the number of nodes to skip
  int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgraph, int i) {
      if (int n = ggml_cuda_try_fuse_inkling2(cuda_ctx, cgraph, i)) {
-@@ -2097,6 +2218,49 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
+@@ -2261,6 +2382,49 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
          }
      }
  
@@ -358,10 +358,10 @@ index 24d8518..582c592 100644
      if (cgraph->nodes[i]->op == GGML_OP_UNARY || cgraph->nodes[i]->op == GGML_OP_SOFT_MAX ||
              cgraph->nodes[i]->op == GGML_OP_ARGSORT) {
 diff --git a/ggml/src/ggml-cuda/norm.cu b/ggml/src/ggml-cuda/norm.cu
-index 5c8f7bc..03cb1f3 100644
+index fd82786..c36f1b7 100644
 --- a/ggml/src/ggml-cuda/norm.cu
 +++ b/ggml/src/ggml-cuda/norm.cu
-@@ -518,6 +518,147 @@ static __global__ void __launch_bounds__(block_size, 1) l2_clip_f32(
+@@ -504,6 +504,147 @@ static __global__ void __launch_bounds__(block_size, 1) l2_clip_f32(
      }
  }
  
@@ -510,10 +510,10 @@ index 5c8f7bc..03cb1f3 100644
  static void norm_f32_cuda(const float * x,
                            float *       dst,
 diff --git a/ggml/src/ggml-cuda/norm.cuh b/ggml/src/ggml-cuda/norm.cuh
-index 990bf63..db8b639 100644
+index f122756..cd6cf57 100644
 --- a/ggml/src/ggml-cuda/norm.cuh
 +++ b/ggml/src/ggml-cuda/norm.cuh
-@@ -20,6 +20,12 @@ void ggml_cuda_op_rms_norm_fused_add(ggml_backend_cuda_context & ctx,
+@@ -38,6 +38,12 @@ void ggml_cuda_op_rms_norm_fused_add(ggml_backend_cuda_context & ctx,
  
  void ggml_cuda_op_rms_norm_back(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
  
