@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/p60-mega-x.cu b/ggml/src/ggml-cuda/p60-mega-x.cu
-index 3660e25..41cf989 100644
+index ee485b1..e3915c6 100644
 --- a/ggml/src/ggml-cuda/p60-mega-x.cu
 +++ b/ggml/src/ggml-cuda/p60-mega-x.cu
-@@ -3,6 +3,7 @@
+@@ -4,6 +4,7 @@
  #include "unary.cuh"
  
  #include <cstdio>
@@ -10,7 +10,7 @@ index 3660e25..41cf989 100644
  
  // Exact persistent kernels (GGML_CUDA_P60_MEGAX=1, generation steps tagged by GGML_CUDA_P60_EXACT): every token gives
  // bit-identical results to the stock single-token kernels. Each warp emulates the thread layout and reduction order of
-@@ -14,6 +15,13 @@ namespace {
+@@ -15,6 +16,13 @@ namespace {
  constexpr int NT = 512, NW = NT / 32;
  constexpr int D = 2048, NE = 256, NU = 8, FF = 512, TMAX = 6;
  
@@ -24,7 +24,7 @@ index 3660e25..41cf989 100644
  __device__ __forceinline__ void grid_sync(unsigned * bar, unsigned & target) {
      __syncthreads();
      if (threadIdx.x == 0) {
-@@ -66,6 +74,232 @@ __device__ __forceinline__ float mmvq_row(const void * row, const block_q8_1 * y
+@@ -67,6 +75,232 @@ __device__ __forceinline__ float mmvq_row(const void * row, const block_q8_1 * y
      return warp_reduce_sum<WARP_SIZE>(tmp);
  }
  
@@ -257,7 +257,7 @@ index 3660e25..41cf989 100644
  // mul_mat_vec_f<float, float, ncols_dst = 1, block_size = 256>, K = 2048: one output row from one warp
  [[maybe_unused]] __device__ __forceinline__ float mmvf_row(const float * x, const float * y, const int lane) {
      constexpr int block_size = 256, ncols2 = D / 2;
-@@ -256,22 +490,109 @@ struct moe_x_params {
+@@ -257,22 +491,109 @@ struct moe_x_params {
      block_q8_1 * eact;   // [T][NU][FF/32] expert swiglu (q8_1)
      float * shd;         // [T][D] shared expert down
      float * dbg;         // [T][NU+2][D] debug: expert down per slot, moe sum, gated shared expert (or nullptr)
@@ -369,7 +369,7 @@ index 3660e25..41cf989 100644
  
      // phase 0: rms_norm * w per token (block t), then quantize_q8_1
      if ((int) blockIdx.x < T) {
-@@ -281,31 +602,48 @@ __global__ void __launch_bounds__(NT, 1) p60_mega_moe_x_kernel(const moe_x_param
+@@ -282,31 +603,48 @@ __global__ void __launch_bounds__(NT, 1) p60_mega_moe_x_kernel(const moe_x_param
              quantize_block(__ldcg(P.xn + t*D + b*QK8_1 + lane), P.yq + t*(D/QK8_1) + b, lane);
          }
      }
@@ -435,7 +435,7 @@ index 3660e25..41cf989 100644
      if (warp < T) {
          topk_moe_warp(P.logits + warp*NE, sel[warp], selw[warp], A.clamp, lane);
      }
-@@ -319,23 +657,50 @@ __global__ void __launch_bounds__(NT, 1) p60_mega_moe_x_kernel(const moe_x_param
+@@ -320,23 +658,50 @@ __global__ void __launch_bounds__(NT, 1) p60_mega_moe_x_kernel(const moe_x_param
          quantize_block(silu_x(g) * up, &shact[t][b], lane);
      }
      __syncthreads();
@@ -498,7 +498,7 @@ index 3660e25..41cf989 100644
      grid_sync(P.bar, target);
  
      // phase 3: expert swiglu, quantized to q8_1
-@@ -344,33 +709,61 @@ __global__ void __launch_bounds__(NT, 1) p60_mega_moe_x_kernel(const moe_x_param
+@@ -345,33 +710,61 @@ __global__ void __launch_bounds__(NT, 1) p60_mega_moe_x_kernel(const moe_x_param
          const float g = __ldcg(P.egu + te*2*FF + i), up = __ldcg(P.egu + te*2*FF + FF + i);
          quantize_block(silu_x(g) * up, P.eact + te*(FF/QK8_1) + b, lane);
      }
@@ -582,7 +582,7 @@ index 3660e25..41cf989 100644
  }
  
  } // namespace
-@@ -397,6 +790,10 @@ void ggml_cuda_p60_mega_moe_x(ggml_backend_cuda_context & ctx, const ggml_cuda_p
+@@ -398,6 +791,10 @@ void ggml_cuda_p60_mega_moe_x(ggml_backend_cuda_context & ctx, const ggml_cuda_p
      const bool dump = args.il == dump_il || dump_il == 99;
      ggml_cuda_pool_alloc<float> dbg(ctx.pool(), dump ? (size_t) T*(NU+2)*D : 1);
      kp.dbg = dump ? dbg.get() : nullptr;
@@ -593,7 +593,7 @@ index 3660e25..41cf989 100644
      if (ctx.p60_mega_bar == nullptr) {
          CUDA_CHECK(cudaMalloc(&ctx.p60_mega_bar, sizeof(unsigned)));
          CUDA_CHECK(cudaMemset(ctx.p60_mega_bar, 0, sizeof(unsigned)));
-@@ -408,12 +805,29 @@ void ggml_cuda_p60_mega_moe_x(ggml_backend_cuda_context & ctx, const ggml_cuda_p
+@@ -409,12 +806,29 @@ void ggml_cuda_p60_mega_moe_x(ggml_backend_cuda_context & ctx, const ggml_cuda_p
      void * kargs[] = { &kp };
      void (*kernel)(const moe_x_params) = nullptr;
      const bool g5 = args.gate_type == GGML_TYPE_Q5_K, d6 = args.down_type == GGML_TYPE_Q6_K;

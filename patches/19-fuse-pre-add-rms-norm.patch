@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/fusion.cu b/ggml/src/ggml-cuda/fusion.cu
-index 8227614..67684e0 100644
+index 7f80317..3285ee8 100644
 --- a/ggml/src/ggml-cuda/fusion.cu
 +++ b/ggml/src/ggml-cuda/fusion.cu
-@@ -2073,6 +2073,73 @@ static int ggml_cuda_collect_same_op(ggml_cgraph * cgraph, int i, ggml_op op, in
+@@ -2293,6 +2293,73 @@ static int ggml_cuda_collect_same_op(ggml_cgraph * cgraph, int i, ggml_op op, in
      return n;
  }
  
@@ -76,7 +76,7 @@ index 8227614..67684e0 100644
  // try and fuse nodes and return the number of nodes to skip
  int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgraph, int i) {
      if (int n = ggml_cuda_try_fuse_inkling2(cuda_ctx, cgraph, i)) {
-@@ -2643,6 +2710,43 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
+@@ -2924,6 +2991,43 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
          return 2;
      }
  
@@ -121,24 +121,24 @@ index 8227614..67684e0 100644
  }
  
 diff --git a/ggml/src/ggml-cuda/norm.cu b/ggml/src/ggml-cuda/norm.cu
-index bef9aca..ea0ece3 100644
+index c36f1b7..b094b1c 100644
 --- a/ggml/src/ggml-cuda/norm.cu
 +++ b/ggml/src/ggml-cuda/norm.cu
-@@ -123,7 +123,7 @@ static __device__ __forceinline__ void rms_norm_store4(T * dst, const int i, con
- }
+@@ -124,7 +124,7 @@ struct rms_norm_convert_dst {
  
  // x and dst are float or nv_bfloat16, mul is float, add is float or the type of x
--template <typename T, int block_size, int vpt, bool do_vec, bool do_multiply = false, bool do_add = false, bool do_scale = false, typename T_add = float>
-+template <typename T, int block_size, int vpt, bool do_vec, bool do_multiply = false, bool do_add = false, bool do_scale = false, typename T_add = float, bool do_pre_add = false>
- static __global__ void rms_norm_f32(const T *     x,
+ // T_convert block_q8_1: also write dst as q8_1 rows in the MMVQ src1 layout, same bits as quantize_q8_1
+-template <typename T, int block_size, int vpt, bool do_vec, bool do_multiply = false, bool do_add = false, bool do_scale = false, typename T_add = float, typename T_convert = void>
++template <typename T, int block_size, int vpt, bool do_vec, bool do_multiply = false, bool do_add = false, bool do_scale = false, typename T_add = float, typename T_convert = void, bool do_pre_add = false>
+ static __global__ void __launch_bounds__(block_size, 1) rms_norm_f32(const T *     x,
                                      T *           dst,
                                      const int     ncols,
-@@ -149,7 +149,15 @@ static __global__ void rms_norm_f32(const T *     x,
-                                     const uint3   add_nrows_packed     = make_uint3(0, 0, 0),
+@@ -151,8 +151,17 @@ static __global__ void __launch_bounds__(block_size, 1) rms_norm_f32(const T *
                                      const uint3   add_nchannels_packed = make_uint3(0, 0, 0),
                                      const uint3   add_nsamples_packed  = make_uint3(0, 0, 0),
--                                    const float   scale_out            = 1.0f) {
-+                                    const float   scale_out            = 1.0f,
+                                     const float   scale_out            = 1.0f,
+-                                    const rms_norm_convert_dst<T_convert> convert = {}) {
++                                    const rms_norm_convert_dst<T_convert> convert = {},
 +                                    // Fold the residual add into the prologue: compute x = pre_a + pre_b, store it to
 +                                    // pre_dst (the ADD's destination, which is where rms_norm reads x from) and feed it
 +                                    // straight into the sum of squares.  rms_norm maps one row to one block, so the row
@@ -146,11 +146,13 @@ index bef9aca..ea0ece3 100644
 +                                    const float * pre_a                = nullptr,
 +                                    const float * pre_b                = nullptr,
 +                                    float *       pre_dst              = nullptr) {
+     constexpr bool do_convert = !std::is_void_v<T_convert>;
 +    static_assert(!do_pre_add || !do_vec, "the pre-add fusion runs on the scalar path");
++    static_assert(!do_pre_add || !do_convert, "the pre-add fusion does not write q8_1 rows");
      ggml_cuda_pdl_lc();
      const int nrows = gridDim.x;
      const int row   = blockIdx.x;
-@@ -184,6 +192,18 @@ static __global__ void rms_norm_f32(const T *     x,
+@@ -189,6 +198,18 @@ static __global__ void __launch_bounds__(block_size, 1) rms_norm_f32(const T *
                  addc = add + add_sample * add_stride_sample + add_channel * add_stride_channel + add_row * add_stride_row;
              }
  
@@ -168,8 +170,8 @@ index bef9aca..ea0ece3 100644
 +
              if constexpr (do_vec) {
                  const int      ncols4 = ncols / 4;
-                 const float4 * mul4   = (const float4 *) mulc;
-@@ -234,7 +254,13 @@ static __global__ void rms_norm_f32(const T *     x,
+                 [[maybe_unused]] const float4 * mul4 = (const float4 *) mulc;
+@@ -291,7 +312,13 @@ static __global__ void __launch_bounds__(block_size, 1) rms_norm_f32(const T *
                  float tmp = 0.0f; // partial sum for thread in warp
  
                  for (int col = tid; col < ncols; col += block_size) {
@@ -184,7 +186,7 @@ index bef9aca..ea0ece3 100644
                      tmp += xi * xi;
                  }
  
-@@ -245,7 +271,13 @@ static __global__ void rms_norm_f32(const T *     x,
+@@ -302,7 +329,13 @@ static __global__ void __launch_bounds__(block_size, 1) rms_norm_f32(const T *
                  const float scale = rsqrtf(mean + eps);
  
                  for (int col = tid; col < ncols; col += block_size) {
@@ -199,85 +201,96 @@ index bef9aca..ea0ece3 100644
                      if constexpr (do_multiply && do_add) {
                          const int mul_col = fastmodulo(col, mul_ncols_packed);
                          const int add_col = fastmodulo(col, add_ncols_packed);
-@@ -638,7 +670,8 @@ static void group_norm_f32_cuda(
+@@ -695,7 +728,8 @@ static void group_norm_f32_cuda(
              mul, mul_stride_row, mul_stride_channel, mul_stride_sample, \
              mul_ncols_packed, mul_nrows_packed, mul_nchannels_packed, mul_nsamples_packed, \
              add, add_stride_row, add_stride_channel, add_stride_sample, \
--            add_ncols_packed, add_nrows_packed, add_nchannels_packed, add_nsamples_packed, scale_out); \
-+            add_ncols_packed, add_nrows_packed, add_nchannels_packed, add_nsamples_packed, scale_out, \
+-            add_ncols_packed, add_nrows_packed, add_nchannels_packed, add_nsamples_packed, scale_out, convert); \
++            add_ncols_packed, add_nrows_packed, add_nchannels_packed, add_nsamples_packed, scale_out, convert, \
 +            nullptr, nullptr, nullptr); \
      } while (0)
  
- template <bool do_multiply, bool do_add, bool do_scale, typename T_add = float, typename T>
-@@ -650,7 +683,10 @@ static void rms_norm_f32_dispatch(
+ // returns false (and launches nothing) only with T_convert when the row does not take the vec path
+@@ -708,7 +742,10 @@ static bool rms_norm_f32_dispatch(
          const uint3    mul_ncols_packed, const uint3 mul_nrows_packed, const uint3 mul_nchannels_packed, const uint3 mul_nsamples_packed,
          const ggml_tensor * add_t, const int64_t add_stride_row, const int64_t add_stride_channel, const int64_t add_stride_sample,
          const uint3    add_ncols_packed, const uint3 add_nrows_packed, const uint3 add_nchannels_packed, const uint3 add_nsamples_packed,
--        cudaStream_t   stream, const float scale_out = 1.0f) {
-+        cudaStream_t   stream, const float scale_out = 1.0f,
+-        cudaStream_t   stream, const float scale_out = 1.0f, const rms_norm_convert_dst<T_convert> convert = {}) {
++        cudaStream_t   stream, const float scale_out = 1.0f, const rms_norm_convert_dst<T_convert> convert = {},
 +        const float *  pre_a   = nullptr,
 +        const float *  pre_b   = nullptr,
 +        float *        pre_dst = nullptr) {
      static_assert(!do_add || do_multiply, "fusing add is not supported without multiplying");
      static_assert(!do_scale || !do_multiply, "fusing scale is not supported with multiplying");
  
-@@ -658,6 +694,32 @@ static void rms_norm_f32_dispatch(
+@@ -716,6 +753,34 @@ static bool rms_norm_f32_dispatch(
      const float * mul = mul_t ? (const float *) mul_t->data : nullptr;
      const T_add * add = add_t ? (const T_add *) add_t->data : nullptr;
  
 +    if (pre_a != nullptr) {
++        // T_convert is void here: the pre-add caller never asks for q8_1 rows, and the scalar path cannot write them
++        GGML_ASSERT(std::is_void_v<T_convert>);
 +        // The fused prologue computes and stores each value twice (sum pass, scale pass), which
 +        // the vector path does not do; the fusion is opt-in, so the scalar path is the honest
 +        // comparison against the three separate kernels.
 +        const dim3 block_dims(ncols < 1024 ? 256 : 1024, 1, 1);
 +        const ggml_cuda_kernel_launch_params launch_params{ blocks_num, block_dims, block_dims.x > WARP_SIZE ? 32 * sizeof(float) : 0, stream };
 +        if (ncols < 1024) {
-+            ggml_cuda_kernel_launch(rms_norm_f32<T, 256, 1, false, do_multiply, do_add, do_scale, T_add, true>, launch_params,
++            ggml_cuda_kernel_launch(rms_norm_f32<T, 256, 1, false, do_multiply, do_add, do_scale, T_add, void, true>, launch_params,
 +                x, dst, ncols, nchannels, nsamples, stride_row, stride_channel, stride_sample, eps,
 +                mul, mul_stride_row, mul_stride_channel, mul_stride_sample,
 +                mul_ncols_packed, mul_nrows_packed, mul_nchannels_packed, mul_nsamples_packed,
 +                add, add_stride_row, add_stride_channel, add_stride_sample,
 +                add_ncols_packed, add_nrows_packed, add_nchannels_packed, add_nsamples_packed, scale_out,
-+                pre_a, pre_b, pre_dst);
++                rms_norm_convert_dst<void>{}, pre_a, pre_b, pre_dst);
 +        } else {
-+            ggml_cuda_kernel_launch(rms_norm_f32<T, 1024, 1, false, do_multiply, do_add, do_scale, T_add, true>, launch_params,
++            ggml_cuda_kernel_launch(rms_norm_f32<T, 1024, 1, false, do_multiply, do_add, do_scale, T_add, void, true>, launch_params,
 +                x, dst, ncols, nchannels, nsamples, stride_row, stride_channel, stride_sample, eps,
 +                mul, mul_stride_row, mul_stride_channel, mul_stride_sample,
 +                mul_ncols_packed, mul_nrows_packed, mul_nchannels_packed, mul_nsamples_packed,
 +                add, add_stride_row, add_stride_channel, add_stride_sample,
 +                add_ncols_packed, add_nrows_packed, add_nchannels_packed, add_nsamples_packed, scale_out,
-+                pre_a, pre_b, pre_dst);
++                rms_norm_convert_dst<void>{}, pre_a, pre_b, pre_dst);
 +        }
-+        return;
++        return true;
 +    }
 +
      // dst is written at row * ncols, i.e. always at a multiple of ncols, so only its base needs checking here
      bool vec = ncols % 4 == 0 && ncols > 0 && ((uintptr_t) dst % (4*sizeof(T))) == 0;
      vec = vec && ggml_cuda_is_aligned(x_t, 4*sizeof(T));
-@@ -735,7 +797,11 @@ static void rms_norm_mul_f32_cuda(const ggml_tensor * x_t,
-                                   const uint32_t add_nchannels,
+@@ -819,7 +884,11 @@ static bool rms_norm_mul_f32_cuda(const ggml_tensor * x_t,
                                    const uint32_t add_nsamples,
                                    const float    eps,
--                                  cudaStream_t   stream) {
-+                                  cudaStream_t   stream,
+                                   cudaStream_t   stream,
+-                                  const rms_norm_convert_dst<block_q8_1> & convert = {}) {
++                                  const rms_norm_convert_dst<block_q8_1> & convert = {},
 +                                  // non-null folds the residual add into the prologue
 +                                  const float *  pre_a   = nullptr,
 +                                  const float *  pre_b   = nullptr,
 +                                  float *        pre_dst = nullptr) {
      const dim3 blocks_num(nrows, MIN(nchannels, UINT16_MAX), MIN(nsamples, UINT16_MAX));
      if (mul_t == nullptr) {
-         rms_norm_f32_cuda(x_t, dst, ncols, nrows, nchannels, nsamples, stride_row, stride_channel, stride_sample, eps, stream);
-@@ -752,7 +818,8 @@ static void rms_norm_mul_f32_cuda(const ggml_tensor * x_t,
+         GGML_ASSERT(convert.data == nullptr);
+@@ -833,7 +902,7 @@ static bool rms_norm_mul_f32_cuda(const ggml_tensor * x_t,
+     const uint3 zero_packed          = make_uint3(0, 0, 0);
+ 
+     if (convert.data != nullptr) {
+-        GGML_ASSERT(add_t == nullptr);
++        GGML_ASSERT(add_t == nullptr && pre_a == nullptr);
+         return rms_norm_f32_dispatch</*do_multiply*/true, /*do_add*/false, /*do_scale*/false, float, block_q8_1>(
+             blocks_num, x_t, dst, ncols, nchannels, nsamples, stride_row, stride_channel, stride_sample, eps,
+             mul_t, mul_stride_row, mul_stride_channel, mul_stride_sample,
+@@ -846,7 +915,8 @@ static bool rms_norm_mul_f32_cuda(const ggml_tensor * x_t,
              blocks_num, x_t, dst, ncols, nchannels, nsamples, stride_row, stride_channel, stride_sample, eps,
              mul_t, mul_stride_row, mul_stride_channel, mul_stride_sample,
              mul_ncols_packed, mul_nrows_packed, mul_nchannels_packed, mul_nsamples_packed,
 -            nullptr, 0, 0, 0, zero_packed, zero_packed, zero_packed, zero_packed, stream);
-+            nullptr, 0, 0, 0, zero_packed, zero_packed, zero_packed, zero_packed, stream, 1.0f,
++            nullptr, 0, 0, 0, zero_packed, zero_packed, zero_packed, zero_packed, stream, 1.0f, {},
 +            pre_a, pre_b, pre_dst);
      } else {
          const uint3 add_ncols_packed     = init_fastdiv_values(add_ncols);
          const uint3 add_nrows_packed     = init_fastdiv_values(add_nrows);
-@@ -1040,6 +1107,63 @@ void ggml_cuda_op_rms_norm_fused(ggml_backend_cuda_context & ctx, ggml_tensor *
+@@ -1166,6 +1236,63 @@ void ggml_cuda_op_rms_norm_fused(ggml_backend_cuda_context & ctx, ggml_tensor *
      });
  }
  
@@ -332,7 +345,7 @@ index bef9aca..ea0ece3 100644
 +                          (int) mul_src->ne[0], (int) mul_src->ne[1], (int) mul_src->ne[2], (int) mul_src->ne[3],
 +                          0, 0, 0,
 +                          0, 0, 0, 0,
-+                          eps, ctx.stream(),
++                          eps, ctx.stream(), {},
 +                          (const float *) add_tensor->src[0]->data,
 +                          (const float *) add_tensor->src[1]->data,
 +                          (float *)       add_tensor->data);
@@ -342,10 +355,10 @@ index bef9aca..ea0ece3 100644
                                       ggml_tensor *               dst,
                                       ggml_tensor *               mul_tensor,
 diff --git a/ggml/src/ggml-cuda/norm.cuh b/ggml/src/ggml-cuda/norm.cuh
-index 1d25202..aa2800c 100644
+index cd6cf57..bf654b5 100644
 --- a/ggml/src/ggml-cuda/norm.cuh
 +++ b/ggml/src/ggml-cuda/norm.cuh
-@@ -13,6 +13,12 @@ void ggml_cuda_op_rms_norm_fused(ggml_backend_cuda_context & ctx, ggml_tensor *
+@@ -31,6 +31,12 @@ void ggml_cuda_op_rms_norm_fused(ggml_backend_cuda_context & ctx, ggml_tensor *
  
  void ggml_cuda_op_rms_norm_scale_fused(ggml_backend_cuda_context & ctx, ggml_tensor * dst, ggml_tensor * scale_tensor);
  

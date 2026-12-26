@@ -1,14 +1,63 @@
 # The patches
 
-80 patches at this ref, grouped by scope below - 38 that we carry, the 37-patch P60 block (52-89), the three
+84 patches at this ref, grouped by scope below - 38 that we carry, the 37-patch P60 block (52-89), the three
 adopted from the junkgpulab fork (90-92), a build-hygiene cleanup (93), and Windows MSVC / multi-arch build
-portability (94); the application order is the file numbering. Order matters: several touch the same files,
+portability (94), and four qwen4exp patches (95-97, 99; 98 retired); the application order is the file numbering. Order matters: several touch the same files,
 and later ones build on earlier ones. The tag is recorded once, in the top-level README.
 
-**This branch targets llama.cpp `master` (`7a7142b20`)** - all **80 patches** (`01` through `94`, `04` retired) are
-regenerated against `7a7142b20f012d06e9a351e3ab0bc9b6553b9475` and verified in numeric order at zero fuzz
-and zero offset (`patch -p1 -F0`, 60 files touched). The knob sweep (`benchmarks/knob-sweep.sh`) resolves 75 of 76
-environment variables; its only miss is `GGML_CUDA_P60_MEGA_GRAPHS`, introduced by 85 and deleted by 86 in the same set.
+**This branch targets llama.cpp `master` (`d5805a310`)** - all **84 patches** (`01` through `99`, `04` and `98` retired) are
+regenerated against `d5805a310531ead22814f7be4c148252bb0bcb4b` and verified in numeric order at zero fuzz
+and zero offset (`patch -p1 -F0`, 63 files touched). The clean-room tree is byte-identical to the one-commit-per-patch
+branch it was cut from. That tree compiles for `sm_60` and `60;86` with CUDA 12.8 (no GPU was available, so
+nothing was run). The knob sweep (`benchmarks/knob-sweep.sh`) resolves 77 of 78 environment variables; its only miss is
+`GGML_CUDA_P60_MEGA_GRAPHS`, introduced by 85 and deleted by 86 in the same set.
+
+### What `master` (`d5805a310`) moved past `00c5b836c`
+
+| upstream change | what it did to the set |
+|---|---|
+| `e251ff1fd` (#34307) groups MMVQ mat-vecs that share `src1` (Volta+ only, off on the P100); `small_k` / `halve_iters` move to `mmvq_flags_ncols_dst_1`, the q8_1 rows to `mmvq_get_src1_q8_1` | **09** returns its warp count from the new function (groups only ever see 0 or 1); **10**'s cache and **55**'s view hit moved into the helper, so grouped launches share them; **29/30** initialize their shared-memory tables before the group's row offset; **12/18/35/58/63** re-anchored |
+| `127699c61` (#34787) BF16 for the GDN prologue and conv-state fusions | **23/24** drop the F32 condition from the prologue assert, **72** re-anchored; **57** follows the templated `ggml_cuda_ssm_conv_state` |
+| `cbaade73f` (#34386) conv-state fusion for any batch length (was 32 tokens) | no change: **57** takes at most 8 new tokens, and **27**'s deferred gather never feeds it (upstream fuses only when the state is read in place) |
+| `2cd6e67b0` (#35431) DP4A MMQ on the MMA data layout, `VDR_*_MMQ` and the old MMQ dot products removed from `vecdotq.cuh` | **30** re-anchored |
+| `fea8bb72b` (#34944) GLU computed in place | no change: the fused gate/up/GLU kernels never write the gate and up outputs |
+| `19941f014` (#35512) reorders the shared expert around in-graph MoE-cache fills | no change found; needs a run with the MoE cache on |
+
+71 of 84 patches are unchanged apart from line numbers and hashes; 13 were ported.
+
+### What `master` (`00c5b836c`) moved past `3e09b6332`
+
+| upstream change | what it did to the set |
+|---|---|
+| `60623daf3` (#35142) one runtime MMVQ launch instead of per-column `calc_launch_params` / `mul_mat_vec_q_switch_fusion` | **09** re-ported: `small_k` is computed once as a warp count (0/1/2) and the 1- and 2-warp `mul_mat_vec_q` instances are launched explicitly; other devices get `1`, the same instance as upstream's `true` |
+| `f8de65784` (#34667) `__launch_bounds__(block_size, 1)` on `rms_norm_f32` | **19** keeps its `do_pre_add` parameter on the bounded kernel; its scalar launches use the same block sizes |
+| `cf11ccf42` (#35301) MoE-cache warmup in `sched_reserve` | **22**'s slot guard follows the warmup; the warmup fills the cache's own buffers, so the slots are unaffected |
+| `223a76a1f` (#35314) mul_mat path for K <= 8 | no effect: the P60 matvecs never see K that small |
+
+The other 77 patches merged cleanly; 34 patch files changed in all.
+
+### What `master` (`3e09b6332`) moved past `7a7142b20`
+
+| upstream change | what it did to the set |
+|---|---|
+| `ca230f755` (#34725) split `common.cuh` into `common-{arch,context,launch,reduce,fastdiv,math,float}.cuh` | context-struct members of **10/24/25/52/53/57/63/77/85/86/90/91** moved to `common-context.cuh`, **01** to `common-math.cuh`; the headers the set creates (**12/52/63/67/78/90/91**) include the split headers instead of `common.cuh`; **16** includes `common-fastdiv.cuh` |
+| `6b6061a68` (#34513) moved `ggml_cuda_mul_mat{,_id}` and the cuBLAS paths to `mm.cu`, compiled the FA mask/combine kernels | **35/36/51/63/71** re-targeted to `mm.cu` (51 reads `cc` from `ctx.device`); **31** hand-ported onto `launch_fattn_mask_to_KV_max` |
+| `ef5421c58` (#35075) split `test-backend-ops.cpp` per op group | the whole-graph tests of **52/53/54** moved to `tests/test-backend-ops/fusion.cpp` |
+| `8d406b03c` (#34122) RMS_NORM*w writes the q8_1 rows its matmuls read | **10**'s cache runs only when upstream's lookup misses; **19** merged into the same kernel, pre-add and q8_1 output asserted exclusive; **52**'s norm hook runs first and publishes no rows, so MMVQ quantizes (55 still fills 10's cache there) |
+| `4f9c6e7bf` (#33868) GDN prologue + conv-state fusion; `3f4c934b9` (#34215) BF16 q/k/v | **23** only folds beta where upstream's prologue does not apply (retirement candidate); **23/24/72** merged into the kernel templated on q/k/v type; **72**'s chunk kernel F32-only and never on a prologue launch; **57** keeps its plan (63/83 build on it) |
+| `8142a9c76` (#33019) small-k MMVQ splits the gate reads | **09** keeps its warp count, takes the `<=` trigger; the gate loop now also runs for 09's 1/2-warp variants (bit-identical, unmeasured) |
+| `775593b4b` (#31512) TQ1_0/TQ2_0; `10e2aca03` (#34732) RDNA2 rows | **02/09/35** re-anchored; **90**'s adopted body declines TQ types |
+| `77e37107f` (#33024) BF16 MUL_MAT result; `96ffc6887` (#33381) BF16 residual in MMVQ | P60/`sm_60` MMVQ shortcuts decline a BF16 result; **90** gets `ggml_cuda_mmvq_p100_body_supports` (F32 result and biases, no TQ); **35**'s wide MoE variant added for both dst types |
+| `2ce91a907` (#34398) scheduler grows in place; `759d43c1e` (#33256) per-split host weight copies | **21**'s invariant now comes from `set_graph_size`; **33** matches weights by input index against the split's own copy (it never fired before the port); **47** counts a host weight as new per split |
+| `d316259b1` (#34202) draft context shares target compute buffers; `f8b2ea0be` (#33473) MoE cache borrows the compute buffer | **22**: main path checks `ggml_backend_sched_can_reuse`, slots off while the borrow is active, `borrow_invalidate` when the main allocation fails |
+| `d27064223` (#33618) id -1 slots skipped in MUL_MAT_ID | **71** passes its dst to `ggml_cuda_launch_mm_ids_helper` and offsets its expert bounds by the skipped slots |
+| `fe1563f36` (#31234) tile FA reads q4_0/q8_0 K/V | **31**'s measured case (q4_0 KV) no longer converts on `sm_60`; 31 still bounds the buffer for other quantized KV types |
+
+Found in the `7a7142b20` set and fixed here: **57** leaked merge-conflict markers and a stray `ggml_cuda_try_fuse` line
+(63/83 removed them, so only the full set compiled; 57/63/67/83 re-cut, full tree unchanged); **72** passed undefined
+`s_ids`/`s_row` until 83; **77** let a decode-slot hit reuse a position-dependent graph in exact mode; **22**'s slot logs
+printed a literal `\n`; **31/65** used the deprecated `ggml_flash_attn_ext_has_indexed_bias`; **49**'s pre-Volta
+spin-backoff constant was file-scope, so the Volta+ passes of a `60;86` build warned `#177-D` (now local to its branch).
 
 ### What `master` (`7a7142b20`) moved past `16f090f92`
 
@@ -393,6 +442,11 @@ the per-lane term sets are unchanged, so those stay bit-identical -- the
 predicate is `need`, not the launched warp count, which is 2 for `need` 2 and 3
 alike.
 
+At `3e09b6332` upstream's small-k path also reads the gate weights in a separate loop (`8142a9c76`), keyed on `small_k`
+being non-zero. With this patch that loop now runs for the 1- and 2-warp variants on `sm_60` too: the same additions into
+`tmp_gate` in the same order, so bit-identical, with throughput unmeasured. Other GENERIC devices (Maxwell, Ampere and
+newer) still get `small_k = 0` and therefore not upstream's split loop.
+
 ### 12 · `mmvq-f16-sm60` — `sm_60`
 
 A Q4_1 GEMV built on HFMA2, the largest patch here. Per issue slot HFMA2 is
@@ -498,6 +552,12 @@ a prefill test preceded the decode test in the same process vanished with
 layout-dependent fusion decision described in benchmarking.md, not the kernel.
 
 ---
+
+At `3e09b6332` the tile kernel reads q4_0/q4_0 and q8_0/q8_0 K/V itself (`fe1563f36`) on GPUs without Turing tensor
+cores, so on `sm_60` those caches take no F16 conversion buffer at all - including the q4_0 KV measured above, which this
+patch no longer affects. It still bounds the buffer for the other quantized KV types. Hand-ported onto upstream's
+compiled `launch_fattn_mask_to_KV_max`, with sparse FA excluded from chunking. Not new, noted: the alloc-size path does not
+exclude sparse FA while the launch path does; the sparse tile path is HIP-only, so CUDA builds cannot hit the mismatch.
 
 ### 40 · `mmq-iq4-nl-threads` — `no DP4A`
 
@@ -1339,6 +1399,13 @@ Node-preserving: gdn also writes the folded node's dst, so no use-count
 analysis is needed and the result is bit-identical.
 Kill switch: `GGML_CUDA_DISABLE_FUSE_GDN_BETA`.
 
+At `3e09b6332` upstream folds the same sigmoid, together with the q/k norms and the gate, into `gated_delta_net`
+(`4f9c6e7bf`) when the whole chain and the state stores fuse. That match starts at the q `RMS_NORM`, before this patch's
+`SIGMOID` node, so upstream's fusion wins wherever it applies and this patch only folds beta where it does not. Both use
+the `op_sigmoid` expression, so the output does not depend on which one fires. **Retirement candidate**: on the
+Qwen3.5/3.6 shapes upstream's prologue should cover most of what this patch did, but how often each one fires on a P100
+has not been measured.
+
 ### 24 · `fuse-gdn-state-gather` — `CUDA`
 
 The SSM state `GET_ROWS` (a 2 MiB gather) folded into `gated_delta_net`.
@@ -1526,6 +1593,14 @@ changing at 5 and above.
 
 ---
 
+At `3e09b6332`: the main path's reuse test also requires `ggml_backend_sched_can_reuse` (draft and target contexts may
+share compute buffers, `d316259b1`), and a slot hit checks it on the slot's own scheduler. The slots switch themselves off
+while the MoE cache borrows the compute buffer (`f8b2ea0be`): the borrowed banks are tensors of each small-ubatch graph
+and keep their contents only because every such graph places them at the same address in the main scheduler's buffer,
+so a slot would hold a second, unfilled copy. The two slot log lines printed a literal `\n`; fixed. Not new, noted: the
+slot schedulers get neither `sched_copy_experts` nor the realloc callback, so on a slot a host expert tensor is copied
+whole - slower, not wrong.
+
 ### 32 · `sched-split-prefetch` — `host`
 
 When a graph alternates GPU and CPU splits, the GPU sits idle through every CPU
@@ -1589,6 +1664,9 @@ VRAM does not grow. The peak while filling a 262k context *fell*, 15,231 →
 14,009 MiB: the prefetch replaces a partial-copy path that synchronized the
 device to read `ids` on every split.
 
+At `3e09b6332` a host weight read by a GPU split has a copy of its own in each split (`759d43c1e`). The port matches
+the offloaded weight by input index against `ggml_backend_sched_split_input_copy` and skips inputs the split does not copy;
+comparing against `tensor_copy(...)`, as before, would have found nothing and left the prefetch silently off.
 
 ### 47 · `sched-split-inputs-cap` — `host`
 
@@ -1899,6 +1977,11 @@ were still missing: their `mmvq-f16.cu` Q6_K verify path, which 91 restores, and
 92 adds. With both, this branch measures ahead of the fork rather than behind it — see 92's "Closed, and
 ahead". Raw rows: `benchmarks/results/b12211-quality-gate/`.
 
+At `3e09b6332` MMVQ can write a BF16 result, read a BF16 residual bias (`77e37107f`, `96ffc6887`), and has TQ1_0/TQ2_0
+kernels (`775593b4b`). The adopted body asserts an F32 result and bias and aborts on the ternary types, so the three entry
+points now dispatch to it only through `ggml_cuda_mmvq_p100_body_supports` / `_supports_type`; everything else runs
+`mmvq.cu`. Upstream's producer-written q8_1 rows (`8d406b03c`) are not used by the body.
+
 ### 91 · `mmvq-f16-verify` — `sm_60` — **candidate, this branch only; needs 90**
 
 Closes most of the Q6_K **MTP** gap that 90 left open. Their `mmvq.cu` calls `ggml_cuda_mmvq_f16_try`
@@ -2020,3 +2103,51 @@ Fixes Windows MSVC host-compiler compatibility and multi-architecture CUDA build
 - Replaces local `constexpr` variables inside generic lambdas with `using ... = decltype(...)` type aliases in `mmvq-f16.cu` (MSVC rejects `constexpr` local references inside nested lambdas).
 - Replaces GCC-only `__attribute__((unused))` / `__attribute__((used))` with standard C++17 `[[maybe_unused]]` in `p60-mega-x.cu`.
 - Removes `#if defined(__CUDA_ARCH_LIST__) && __CUDA_ARCH_LIST__ == 600` preprocessor guards (and their dead `#else` branches) in P100-only `mmvq-p100-body.cu`, which expanded to a comma-separated list (`600, 860`) and failed to compile under multi-arch builds.
+
+### 95 · `qwen4exp-hc-fold-merged` — `model` — **added at `00c5b836c`, compiles at `d5805a310`, never run**
+
+Extends 42's opt-in fold of the hyper-connection `1/hc` scale into the weights (`LLAMA_QWEN4EXP_HC_FOLD=1`) to the
+merged `hc_attn_down_inject` / `hc_ffn_down_inject` weights and the MTP head's `hc_head_down`, collecting only the
+weights the model has. `build_hc_mix` drops its runtime `ggml_scale(..., 1/hc)` on a merged weight that was folded.
+No measurements came with it.
+
+### 96 · `p60-qwen4exp-gdn` — `sm_60` — **added at `00c5b836c`, compiles at `d5805a310`, never run**
+
+Persistent single-token gated-delta-net layer half for qwen4exp, matched from `blk.N.attn_qkv_gate` to
+`blk.N.ssm_out`. Differences from the Qwen3.5 half (63/87): the input is the already-mixed `hc_mixed`
+activation (no RMS norm), beta and alpha come from one merged Q8_0 `ssm_beta_alpha` matrix computed in the q8 stream
+(sigmoid for beta, softplus(+dt)*a for the gate), the output gate is `sigmoid(z)` instead of `silu(z)`, and the result is
+written without the residual add. `GGML_CUDA_P60_QWEN4_GDN=0` (or `GGML_CUDA_P60_GDN_HALF=0`) turns it off. No
+measurements came with it.
+
+### 97 · `p60-qwen4exp-moe` — `sm_60` — **added at `00c5b836c`, compiles at `d5805a310`, never run**
+
+The matching persistent single-token MoE half, matched from `blk.N.ffn_gate_inp` to the `ffn_out` add. It takes
+IQ4_XS, Q4_K or Q5_K expert gate/up, IQ4_XS, Q4_K or Q5_K expert down (new `dot_iq4xs_*` and `dot_q4k_chunk` paths;
+IQ4_XS uses a 16-entry lookup table broadcast by warp shuffle), the Q8_0 shared expert, no input norm, and no residual
+add. `GGML_CUDA_P60_QWEN4_MOE=0` turns it off. No measurements came with it.
+
+### 98 · `cuda-fuse-hc-post-sigmoid` — **retired at `00c5b836c`, the day it was added**
+
+It fused `SIGMOID -> SCALE -> DSV4_HC_POST` with an identity comb (`src[3] == nullptr`) into one kernel, counting 160
+launches per token removed. Upstream already fuses the same chain: `ggml_cuda_try_fuse` matches
+`UNARY(SIGMOID) -> SCALE -> DSV4_HC_POST` (and `SCALE -> SIGMOID -> SCALE`) and runs it through
+`dsv4_hc_post<has_comb, /*gated=*/true>` in `dsv4-hc.cu`, which also handles a comb, BF16 and every architecture. 98's
+check came first in `ggml_cuda_try_fuse`, so it only pre-empted upstream's fusion for the identity-comb F32 case, not
+three separate kernels.
+
+As contributed, its gate was `scale / (1 + exp(-x))`, which under the build's `-use_fast_math` is a `div.approx` where
+`op_sigmoid` + SCALE (and upstream's gated kernel) are `rcp.approx` then a multiply. Corrected to
+`scale * (1 / (1 + exp(-x)))`, it matched the unfused ops instruction for instruction in `sm_60` PTX, and the
+`residual + block_out * w` step was one `fma.rn` in all three paths. At that point its only difference from upstream was
+computing the gate once per `(token, stream)` with float4 stores, never measured, so it was retired under the
+"fixed upstream, delete it" rule. `GGML_CUDA_QWEN4_HC_POST_FUSE` went with it. If a P100 run ever shows the per-row
+gate is worth having, the place for it is upstream's `dsv4_hc_post` kernel, not a second matcher in front of it.
+
+### 99 · `p60-qwen4exp-megat` — `sm_60` — **added at `00c5b836c`, compiles at `d5805a310`, never run**
+
+Extends 96 and 97 from one token to 1-6 (the MTP verify batch) through the multi-token kernels in `p60-mega-t.cu`,
+which gain the qwen4exp options (no input norm, merged `ba_q8` rows, sigmoid gate, no residual). The GDN half also
+accepts rollback snapshots (`K` 2-6 conv-state copies at a fixed stride). Multi-token MoE takes Q4_K or Q5_K gate/up
+with Q5_K or Q6_K down (Q6_K only when gate/up is Q5_K). `GGML_CUDA_P60_INVAR` now routes the single-token case through
+the multi-token kernels instead of declining it, and `GGML_CUDA_P60_MEGAT=0` keeps multi-token batches off these halves.

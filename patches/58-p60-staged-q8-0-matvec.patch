@@ -1,10 +1,10 @@
 diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
-index 5437d48..f02ee6a 100644
+index 8deb79c..07d04e4 100644
 --- a/ggml/src/ggml-cuda/mmvq.cu
 +++ b/ggml/src/ggml-cuda/mmvq.cu
-@@ -1707,6 +1707,125 @@ static void mul_mat_vec_q_switch_type(
-     }
- }
+@@ -2086,6 +2086,125 @@ bool ggml_cuda_mul_mat_vec_q_group_supports_type(const ggml_type type) {
+ 
+ #endif // !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
  
 +// Q8_0 x q8_1, one column, on the GENERIC table (pre-Turing NVIDIA): the same thread -> (row, block, quants) mapping,
 +// accumulation order and reduction as mul_mat_vec_q<Q8_0, 1, false> (4 warps, 4 rows per block, vdr 2), so the output
@@ -128,14 +128,14 @@ index 5437d48..f02ee6a 100644
  void ggml_cuda_mul_mat_vec_q(
          ggml_backend_cuda_context & ctx, const ggml_tensor * src0, const ggml_tensor * src1, const ggml_tensor * ids, ggml_tensor * dst,
          const ggml_cuda_mm_fusion_args_host * fusion) {
-@@ -1910,6 +2029,10 @@ void ggml_cuda_mul_mat_vec_q(
+@@ -2221,6 +2340,10 @@ void ggml_cuda_mul_mat_vec_q(
  
      const int64_t ids_stride = ids ? ids->nb[1] / ggml_type_size(ids->type) : 0;
  
-+    if (mul_mat_vec_q8_0_staged_try(src0, src1, ids, dst, fusion, src1_q8_1_d, stream)) {
++    if (mul_mat_vec_q8_0_staged_try(src0, src1, ids, dst, fusion, (const char *) src1_q8_1_d, stream)) {
 +        return;
 +    }
 +
      mul_mat_vec_q_switch_type(
-         src0->data, src0->type, src1_q8_1_d, ids_d, fusion_local, dst_d, ne00,
-         ne01,              ncols_dst,     s01, stride_col_y,     stride_col_dst,
+         src0->data, src0->type, src1_q8_1_d, ids_d, fusion_local, dst_d, dst->type, ne00,
+         ne01,              ncols_dst,     ne0, s01, stride_col_y,     stride_col_dst,

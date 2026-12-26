@@ -92,10 +92,10 @@ index bbedf63..56f8572 100644
      };
      using I = std::integral_constant<int, 1>;
 diff --git a/ggml/src/ggml-cuda/mmvq-p100-body.cu b/ggml/src/ggml-cuda/mmvq-p100-body.cu
-index 162d36a..1e0606b 100644
+index 3bea808..f029048 100644
 --- a/ggml/src/ggml-cuda/mmvq-p100-body.cu
 +++ b/ggml/src/ggml-cuda/mmvq-p100-body.cu
-@@ -68,59 +68,21 @@ static constexpr __device__ vec_dot_q_cuda_t get_vec_dot_q_cuda(ggml_type type)
+@@ -89,59 +89,21 @@ static constexpr __device__ vec_dot_q_cuda_t get_vec_dot_q_cuda(ggml_type type)
          case GGML_TYPE_Q1_0:    return vec_dot_q1_0_q8_1;
          case GGML_TYPE_Q2_0:    return vec_dot_q2_0_q8_1;
          // P100: one lane per block (vdr = qi), aligned loads + funnel shift (vecdotq-p100.cuh)
@@ -155,7 +155,7 @@ index 162d36a..1e0606b 100644
          case GGML_TYPE_IQ2_XXS: return vec_dot_iq2_xxs_q8_1;
          case GGML_TYPE_IQ2_XS:  return vec_dot_iq2_xs_q8_1;
          case GGML_TYPE_IQ2_S:   return vec_dot_iq2_s_q8_1;
-@@ -128,17 +90,9 @@ static constexpr __device__ vec_dot_q_cuda_t get_vec_dot_q_cuda(ggml_type type)
+@@ -149,17 +111,9 @@ static constexpr __device__ vec_dot_q_cuda_t get_vec_dot_q_cuda(ggml_type type)
          case GGML_TYPE_IQ1_S:   return vec_dot_iq1_s_q8_1;
          case GGML_TYPE_IQ1_M:   return vec_dot_iq1_m_q8_1;
          // P100: one lane per block (vdr = qi), aligned loads + funnel shift (vecdotq-p100.cuh)
@@ -173,7 +173,7 @@ index 162d36a..1e0606b 100644
          case GGML_TYPE_IQ3_S:   return vec_dot_iq3_s_q8_1;
          default:                return nullptr;
      }
-@@ -149,74 +103,28 @@ static constexpr __host__ __device__ int get_vdr_mmvq(ggml_type type) {
+@@ -170,74 +124,28 @@ static constexpr __host__ __device__ int get_vdr_mmvq(ggml_type type) {
          case GGML_TYPE_Q1_0:    return VDR_Q1_0_Q8_1_MMVQ;
          case GGML_TYPE_Q2_0:    return VDR_Q2_0_Q8_1_MMVQ;
          // P100: one lane per block (vdr = qi), aligned loads + funnel shift (vecdotq-p100.cuh)
@@ -248,7 +248,7 @@ index 162d36a..1e0606b 100644
          default:                return 1;
      }
  }
-@@ -261,7 +169,7 @@ static constexpr __host__ __device__ int get_block_byte_size(ggml_type type) {
+@@ -282,7 +190,7 @@ static constexpr __host__ __device__ int get_block_byte_size(ggml_type type) {
  //
  // These supersede the older -DP100_NWARPS/-DP100_ROWS build flags, which are no longer read --
  // carrying the tuning in the source means a plain build cannot silently miss it.
@@ -257,7 +257,7 @@ index 162d36a..1e0606b 100644
  #define GGML_CUDA_MMVQ_PASCAL 1
  // output rows per block for q4_K/q5_K at one column (see calc_rows_per_block)
  #define P100_KQ45_ROWS 4
-@@ -272,7 +180,6 @@ static constexpr __host__ __device__ int get_block_byte_size(ggml_type type) {
+@@ -293,7 +201,6 @@ static constexpr __host__ __device__ int get_block_byte_size(ggml_type type) {
  // so its total traffic scales as 1/rows
  #define P100_MMVQ_ROWS_N   16
  // whether the multi-column path also stages the activation (it costs shared memory that rows want)
@@ -266,10 +266,10 @@ index 162d36a..1e0606b 100644
  #ifdef GGML_CUDA_MMVQ_PASCAL
  // single-column geometry for the 32-value types (one lane per block, see vecdotq-p100.cuh).
 diff --git a/ggml/src/ggml-cuda/p60-mega-x.cu b/ggml/src/ggml-cuda/p60-mega-x.cu
-index 90f7e6f..82cb810 100644
+index 6aa0b03..e7cf7b6 100644
 --- a/ggml/src/ggml-cuda/p60-mega-x.cu
 +++ b/ggml/src/ggml-cuda/p60-mega-x.cu
-@@ -38,18 +38,18 @@ __device__ __forceinline__ void grid_sync() {
+@@ -39,18 +39,18 @@ __device__ __forceinline__ void grid_sync() {
  
  // the parts of mmvq.cu's tables for the types used here
  template <ggml_type type> struct mmvq_x;

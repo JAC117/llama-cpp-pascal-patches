@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
-index 9770d41..07cf077 100644
+index 5f501ce..70e9003 100644
 --- a/ggml/src/ggml-cuda/mmvq.cu
 +++ b/ggml/src/ggml-cuda/mmvq.cu
-@@ -786,6 +786,10 @@ static __global__ void mul_mat_vec_q(
+@@ -887,6 +887,10 @@ static __global__ void mul_mat_vec_q(
      if constexpr (type == GGML_TYPE_IQ3_XXS) {
          iq3xxs_grid_smem_init(tid, blockDim.x*blockDim.y);
      }
@@ -11,9 +11,9 @@ index 9770d41..07cf077 100644
 +        ksigns_smem_init(tid, blockDim.x*blockDim.y);
 +    }
  
-     const     int row0 = rows_per_cuda_block*blockIdx.x;
+     const     int row0 = rows_per_cuda_block*(blockIdx.x - block0);
      const     int blocks_per_row_x = ncols_x / qk;
-@@ -1075,11 +1079,14 @@ static __global__ void mul_mat_vec_q_moe(
+@@ -1258,11 +1262,14 @@ static __global__ void mul_mat_vec_q_moe(
  
      const uint32_t token_idx   = threadIdx.y;
  
@@ -31,10 +31,10 @@ index 9770d41..07cf077 100644
      const int      row0        = c_rows_per_block*blockIdx.x;
      const int      blocks_per_row_x = ncols_x / qk;
 diff --git a/ggml/src/ggml-cuda/vecdotq.cuh b/ggml/src/ggml-cuda/vecdotq.cuh
-index deb96c7..cadd758 100644
+index ed4df5e..29fc97a 100644
 --- a/ggml/src/ggml-cuda/vecdotq.cuh
 +++ b/ggml/src/ggml-cuda/vecdotq.cuh
-@@ -1105,6 +1105,49 @@ static __device__ __forceinline__ float vec_dot_q6_K_q8_1(
+@@ -958,6 +958,49 @@ static __device__ __forceinline__ float vec_dot_q6_K_q8_1(
      return vec_dot_q6_K_q8_1_impl_mmvq(vl, vh, u, scales, bq6_K->d, d8);
  }
  
@@ -82,9 +82,9 @@ index deb96c7..cadd758 100644
 +}
 +
  #define VDR_IQ2_XXS_Q8_1_MMVQ 2
- #define VDR_IQ2_XXS_Q8_1_MMQ  2
  
-@@ -1121,15 +1164,13 @@ static __device__ __forceinline__ float vec_dot_iq2_xxs_q8_1(
+ static __device__ __forceinline__ float vec_dot_iq2_xxs_q8_1(
+@@ -973,15 +1016,13 @@ static __device__ __forceinline__ float vec_dot_iq2_xxs_q8_1(
  #pragma unroll
      for (int k0 = 0; k0 < 8; k0 += 2) {
          const uint2 grid_pos = ((const uint2*)iq2xxs_grid)[aux8[k0/2]];
@@ -103,7 +103,7 @@ index deb96c7..cadd758 100644
          const int u1 = get_int_b4(bq8_1[iqs/2].qs, k0 + 1);
          sumi = ggml_cuda_dp4a(grid1, u1, sumi);
      }
-@@ -1158,14 +1199,11 @@ static __device__ __forceinline__ float vec_dot_iq2_xs_q8_1(
+@@ -1009,14 +1050,11 @@ static __device__ __forceinline__ float vec_dot_iq2_xs_q8_1(
  #pragma unroll
      for (int l0 = 0; l0 < 8; l0 += 2) {
          const uint2 grid_pos = ((const uint2*)iq2xs_grid)[q2[l0/2] & 0x1FF];
@@ -121,7 +121,7 @@ index deb96c7..cadd758 100644
          const int u1 = get_int_b4(bq8_1[iqs/2].qs, l0 + 1);
  
          if (l0 < 4) {
-@@ -1269,17 +1307,11 @@ static __device__ __forceinline__ float vec_dot_iq3_xxs_q8_1(
+@@ -1118,17 +1156,11 @@ static __device__ __forceinline__ float vec_dot_iq3_xxs_q8_1(
      int sumi = 0;
  #pragma unroll
      for (int l0 = 0; l0 < 8; l0 += 2) {

@@ -1,16 +1,16 @@
-diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index 5e4c780..6897436 100644
---- a/ggml/src/ggml-cuda/ggml-cuda.cu
-+++ b/ggml/src/ggml-cuda/ggml-cuda.cu
-@@ -38,6 +38,7 @@
- #include "ggml-cuda/mmq-few.cuh"
- #include "ggml-cuda/mmvf.cuh"
- #include "ggml-cuda/mmvq.cuh"
-+#include "ggml-cuda/p60-mega.cuh"
- #include "ggml-cuda/norm.cuh"
- #include "ggml-cuda/opt-step-adamw.cuh"
- #include "ggml-cuda/opt-step-sgd.cuh"
-@@ -2455,6 +2456,9 @@ static bool ggml_cuda_mul_mat_id(ggml_backend_cuda_context & ctx, ggml_tensor *
+diff --git a/ggml/src/ggml-cuda/mm.cu b/ggml/src/ggml-cuda/mm.cu
+index bc7f1e0..8a168a8 100644
+--- a/ggml/src/ggml-cuda/mm.cu
++++ b/ggml/src/ggml-cuda/mm.cu
+@@ -8,6 +8,7 @@
+ #include "getrows.cuh"
+ #include "mmq-few.cuh"
+ #include "mmvf.cuh"
++#include "p60-mega.cuh"
+ #include "mmvq.cuh"
+ #include "mm-small-k.cuh"
+ 
+@@ -721,6 +722,9 @@ static bool ggml_cuda_mul_mat_id(ggml_backend_cuda_context & ctx, ggml_tensor *
          }
  
          if (ggml_cuda_should_use_mmq(src0->type, cc, ne12, /*n_experts=*/ne02)) {
@@ -21,10 +21,10 @@ index 5e4c780..6897436 100644
              return scale_fold;
          }
 diff --git a/ggml/src/ggml-cuda/p60-mega.cuh b/ggml/src/ggml-cuda/p60-mega.cuh
-index 31ec69f..cc50844 100644
+index b4cf3fa..deb2eb2 100644
 --- a/ggml/src/ggml-cuda/p60-mega.cuh
 +++ b/ggml/src/ggml-cuda/p60-mega.cuh
-@@ -105,3 +105,8 @@ struct ggml_cuda_p60_mega_attn_args {
+@@ -111,3 +111,8 @@ struct ggml_cuda_p60_mega_attn_args {
      float         scale;     // kq scale
  };
  void ggml_cuda_p60_mega_attn(ggml_backend_cuda_context & ctx, const ggml_cuda_p60_mega_attn_args & args, int n_tokens);
@@ -35,10 +35,10 @@ index 31ec69f..cc50844 100644
 +    const ggml_tensor * ids, ggml_tensor * dst);
 diff --git a/ggml/src/ggml-cuda/p60-moe-gemm.cu b/ggml/src/ggml-cuda/p60-moe-gemm.cu
 new file mode 100644
-index 0000000..13c13a2
+index 0000000..c689212
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/p60-moe-gemm.cu
-@@ -0,0 +1,255 @@
+@@ -0,0 +1,260 @@
 +#include "p60-mega.cuh"
 +#include "mmid.cuh"
 +
@@ -90,11 +90,14 @@ index 0000000..13c13a2
 +    for (int i = tid; i < n_pairs; i += blockDim.x) {
 +        const int t = i / n_used;
 +        const int k = i % n_used;
-+        atomicAdd(&sh[ids[t*si1 + k]], 1);
++        const int id = ids[t*si1 + k];
++        // a skipped slot (id -1) is counted in sh[n_experts]
++        atomicAdd(&sh[id >= 0 ? id : n_experts], 1);
 +    }
 +    __syncthreads();
 +    if (tid == 0) {
-+        int acc = 0;
++        // ggml_cuda_launch_mm_ids_helper puts the skipped slots before expert 0 in ids_src1 / ids_dst
++        int acc = sh[n_experts];
 +        for (int e = 0; e < n_experts; e++) {
 +            bounds[e] = acc;
 +            acc += sh[e];
@@ -265,8 +268,10 @@ index 0000000..13c13a2
 +    const int spec_tw = 64;
 +    ggml_cuda_pool_alloc<ggml_cuda_mm_id_tile_spec> tile_spec(ctx.pool(),
 +        (size_t) ((n_pairs + spec_tw - 1)/spec_tw + n_experts));
++    // The helper also zeroes the dst rows of the skipped slots (id -1), which the kernels below never write.
 +    ggml_cuda_launch_mm_ids_helper((const int32_t *) ids->data, ids_src1.get(), ids_dst.get(), tile_spec.get(),
-+        n_experts, n_tokens, n_used, src1->ne[1], spec_tw, si1, sis1, /*write_inverse =*/ false, stream);
++        n_experts, n_tokens, n_used, src1->ne[1], spec_tw, si1, sis1, /*write_inverse =*/ false,
++        dst->data, (int) M, dst->nb[1] / sizeof(float), dst->nb[2] / sizeof(float), GGML_TYPE_F32, stream);
 +    moe_bounds<<<1, 256, (size_t) (n_experts + 1)*sizeof(int), stream>>>((const int32_t *) ids->data,
 +        (int) n_tokens, (int) n_used, si1, (int) n_experts, bounds.get());
 +    CUDA_CHECK(cudaGetLastError());

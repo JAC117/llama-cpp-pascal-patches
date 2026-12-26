@@ -1,8 +1,8 @@
-diff --git a/ggml/src/ggml-cuda/common.cuh b/ggml/src/ggml-cuda/common.cuh
-index 636c8e4..952464c 100644
---- a/ggml/src/ggml-cuda/common.cuh
-+++ b/ggml/src/ggml-cuda/common.cuh
-@@ -1554,13 +1554,6 @@ struct ggml_backend_cuda_context {
+diff --git a/ggml/src/ggml-cuda/common-context.cuh b/ggml/src/ggml-cuda/common-context.cuh
+index 60b415b..f11499e 100644
+--- a/ggml/src/ggml-cuda/common-context.cuh
++++ b/ggml/src/ggml-cuda/common-context.cuh
+@@ -274,13 +274,6 @@ struct ggml_backend_cuda_context {
      p60_gdn_state_src p60_gdn_state[p60_gdn_state_n];
      int               p60_gdn_state_count = 0;
  
@@ -17,10 +17,10 @@ index 636c8e4..952464c 100644
      p60_x_cache_entry p60_x_cache[p60_x_cache_n];
      int               p60_x_cache_next = 0;
 diff --git a/ggml/src/ggml-cuda/fusion.cu b/ggml/src/ggml-cuda/fusion.cu
-index 400a817..a128076 100644
+index ff2e96a..637ebf7 100644
 --- a/ggml/src/ggml-cuda/fusion.cu
 +++ b/ggml/src/ggml-cuda/fusion.cu
-@@ -2294,6 +2294,9 @@ static int p60_mega_fail(int line, const ggml_tensor * t, const ggml_tensor * at
+@@ -2514,6 +2514,9 @@ static int p60_mega_fail(int line, const ggml_tensor * t, const ggml_tensor * at
  #define P60_MEGA_FAIL return p60_mega_fail(__LINE__, g->nodes[i], cur_t)
  
  static int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bool dry = false) {
@@ -30,7 +30,7 @@ index 400a817..a128076 100644
      const ggml_tensor * norm = g->nodes[i];
      const ggml_tensor * cur_t = nullptr;
      if (i + 2 >= g->n_nodes) {
-@@ -2552,6 +2555,9 @@ static bool p60_mat_f32ish(const ggml_tensor * t, int64_t ne0, int64_t ne1) {
+@@ -2772,6 +2775,9 @@ static bool p60_mat_f32ish(const ggml_tensor * t, int64_t ne0, int64_t ne1) {
  }
  
  static int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bool dry = false, bool exact = false) {
@@ -40,7 +40,7 @@ index 400a817..a128076 100644
      const ggml_tensor * norm = g->nodes[i];
      const ggml_tensor * cur_t = nullptr;
      if (i + 2 >= g->n_nodes) {
-@@ -2677,6 +2683,9 @@ static int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -2897,6 +2903,9 @@ static int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
  
  // full-attention half: attn_norm ... attn_residual, 1..6 tokens (p60-fa.cu)
  static int p60_try_mega_attn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bool dry = false) {
@@ -50,7 +50,7 @@ index 400a817..a128076 100644
      const ggml_tensor * norm = g->nodes[i];
      const ggml_tensor * cur_t = nullptr;
      if (i + 2 >= g->n_nodes) {
-@@ -3026,7 +3035,6 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
+@@ -3264,7 +3273,6 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
                  n = p60_try_mega_attn(cuda_ctx, cgraph, i);
              }
              if (n > 0) {
@@ -59,10 +59,10 @@ index 400a817..a128076 100644
              }
          }
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index 680e322..171ea39 100644
+index 5294208..4175a7a 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
-@@ -999,11 +999,6 @@ ggml_backend_cuda_context::~ggml_backend_cuda_context() {
+@@ -1028,11 +1028,6 @@ ggml_backend_cuda_context::~ggml_backend_cuda_context() {
  
      q8_1_cache_free();
  
@@ -74,7 +74,7 @@ index 680e322..171ea39 100644
      if (copy_event != nullptr) {
          CUDA_CHECK(cudaEventDestroy(copy_event));
      }
-@@ -3599,17 +3594,15 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
+@@ -2944,17 +2939,15 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
  }
  
  #ifdef USE_CUDA_GRAPH
@@ -98,7 +98,7 @@ index 680e322..171ea39 100644
      if (graph->instances.empty()) {
          // Upstream gates graphs at Volta on a 2024 regression measured on a P40, which is sm_61 - sm_60
          // was never in that measurement.  Measured on 2x P100, one build, 5 interleaved rounds at
-@@ -3625,16 +3618,6 @@ static bool ggml_cuda_graph_set_enabled(ggml_backend_cuda_context * cuda_ctx, co
+@@ -2970,16 +2963,6 @@ static bool ggml_cuda_graph_set_enabled(ggml_backend_cuda_context * cuda_ctx, co
          }
      }
  
@@ -116,7 +116,7 @@ index 680e322..171ea39 100644
  }
  #endif // USE_CUDA_GRAPH
 diff --git a/ggml/src/ggml-cuda/graph.cuh b/ggml/src/ggml-cuda/graph.cuh
-index bb51ef9..8a91e19 100644
+index 9ef1a3f..c08b033 100644
 --- a/ggml/src/ggml-cuda/graph.cuh
 +++ b/ggml/src/ggml-cuda/graph.cuh
 @@ -51,6 +51,7 @@ struct ggml_cuda_graph {
@@ -127,7 +127,7 @@ index bb51ef9..8a91e19 100644
      bool warmup_complete = false;
      uint64_t uid = 0;
      int64_t last_used_time = 0;
-@@ -64,7 +65,7 @@ struct ggml_cuda_graph {
+@@ -65,7 +66,7 @@ struct ggml_cuda_graph {
  
      bool is_enabled() const {
          static const bool disable_cuda_graphs_due_to_env = (getenv("GGML_CUDA_DISABLE_GRAPHS") != nullptr);
@@ -137,7 +137,7 @@ index bb51ef9..8a91e19 100644
  #endif
  };
 diff --git a/ggml/src/ggml-cuda/p60-fa.cu b/ggml/src/ggml-cuda/p60-fa.cu
-index c511ca3..330e371 100644
+index 8647091..ad2fe48 100644
 --- a/ggml/src/ggml-cuda/p60-fa.cu
 +++ b/ggml/src/ggml-cuda/p60-fa.cu
 @@ -469,7 +469,6 @@ struct PreParams {
@@ -380,11 +380,12 @@ index d9f4ae6..37d782b 100644
      static const int dump_il = getenv("GGML_CUDA_P60_MEGAT_DUMP") ? atoi(getenv("GGML_CUDA_P60_MEGAT_DUMP")) : -1;
      if (args.il == dump_il) {
 diff --git a/ggml/src/ggml-cuda/p60-mega-x.cu b/ggml/src/ggml-cuda/p60-mega-x.cu
-index 41cf989..01c6435 100644
+index e3915c6..2cf282d 100644
 --- a/ggml/src/ggml-cuda/p60-mega-x.cu
 +++ b/ggml/src/ggml-cuda/p60-mega-x.cu
-@@ -1,4 +1,9 @@
+@@ -1,5 +1,10 @@
  #include "p60-mega-x.cuh"
+ #include "quantize-types.cuh"
 +#ifdef GGML_USE_HIP
 +#include <hip/hip_cooperative_groups.h>
 +#else
@@ -393,7 +394,7 @@ index 41cf989..01c6435 100644
  #include "vecdotq.cuh"
  #include "unary.cuh"
  
-@@ -22,16 +27,10 @@ __device__ __forceinline__ unsigned long long gtimer() {
+@@ -23,16 +28,10 @@ __device__ __forceinline__ unsigned long long gtimer() {
  }
  #define P60X_TM(i) if (P.tm && blockIdx.x == 0 && threadIdx.x == 0) P.tm[i] = gtimer()
  
@@ -414,7 +415,7 @@ index 41cf989..01c6435 100644
  }
  
  // the parts of mmvq.cu's tables for the types used here
-@@ -491,8 +490,6 @@ struct moe_x_params {
+@@ -492,8 +491,6 @@ struct moe_x_params {
      float * shd;         // [T][D] shared expert down
      float * dbg;         // [T][NU+2][D] debug: expert down per slot, moe sum, gated shared expert (or nullptr)
      unsigned long long * tm; // debug: globaltimer of block 0 at phase ends (or nullptr)
@@ -423,7 +424,7 @@ index 41cf989..01c6435 100644
  };
  
  // Stream of weight rows through a per-warp smem stage: row m + 1 is loaded into registers while row m is computed from
-@@ -591,7 +588,6 @@ __global__ void __launch_bounds__(NT, 1) p60_mega_moe_x_kernel(const moe_x_param
+@@ -592,7 +589,6 @@ __global__ void __launch_bounds__(NT, 1) p60_mega_moe_x_kernel(const moe_x_param
      constexpr int T = TT;
      const int lane = threadIdx.x % WARP_SIZE, warp = threadIdx.x / WARP_SIZE;
      const int gw = warp * gridDim.x + blockIdx.x, nwg = NW * gridDim.x;
@@ -431,7 +432,7 @@ index 41cf989..01c6435 100644
      P60X_TM(0);
  
      // phase 0: rms_norm * w per token (block t), then quantize_q8_1
-@@ -603,7 +599,7 @@ __global__ void __launch_bounds__(NT, 1) p60_mega_moe_x_kernel(const moe_x_param
+@@ -604,7 +600,7 @@ __global__ void __launch_bounds__(NT, 1) p60_mega_moe_x_kernel(const moe_x_param
          }
      }
      P60X_TM(1);
@@ -440,7 +441,7 @@ index 41cf989..01c6435 100644
  
      block_q8_1 * yq_s = (block_q8_1 *) ubuf;          // [T][D/32]
      float * yq_d8 = (float *) (ubuf + YQ_BYTES);       // [T][D/32]
-@@ -640,7 +636,7 @@ __global__ void __launch_bounds__(NT, 1) p60_mega_moe_x_kernel(const moe_x_param
+@@ -641,7 +637,7 @@ __global__ void __launch_bounds__(NT, 1) p60_mega_moe_x_kernel(const moe_x_param
          }
      }
      P60X_TM(2);
@@ -449,7 +450,7 @@ index 41cf989..01c6435 100644
  
      // per block: top-8 + weights per token, shared expert gate sigmoid, shared swiglu quantized to q8_1, the distinct
      // experts of all tokens (uid) with the tokens that use them (umask) and in which slot (uslot)
-@@ -701,7 +697,7 @@ __global__ void __launch_bounds__(NT, 1) p60_mega_moe_x_kernel(const moe_x_param
+@@ -702,7 +698,7 @@ __global__ void __launch_bounds__(NT, 1) p60_mega_moe_x_kernel(const moe_x_param
          }
      }
      P60X_TM(3);
@@ -458,7 +459,7 @@ index 41cf989..01c6435 100644
  
      // phase 3: expert swiglu, quantized to q8_1
      for (int u = gw; u < T*NU*(FF/QK8_1); u += nwg) {
-@@ -710,7 +706,7 @@ __global__ void __launch_bounds__(NT, 1) p60_mega_moe_x_kernel(const moe_x_param
+@@ -711,7 +707,7 @@ __global__ void __launch_bounds__(NT, 1) p60_mega_moe_x_kernel(const moe_x_param
          quantize_block(silu_x(g) * up, P.eact + te*(FF/QK8_1) + b, lane);
      }
      P60X_TM(4);
@@ -467,7 +468,7 @@ index 41cf989..01c6435 100644
  
      // phase 4: expert down rows (each distinct expert row once), weighted sum (moe_weighted_reduction_f32), shared
      // expert gate, residual adds
-@@ -794,13 +790,6 @@ void ggml_cuda_p60_mega_moe_x(ggml_backend_cuda_context & ctx, const ggml_cuda_p
+@@ -795,13 +791,6 @@ void ggml_cuda_p60_mega_moe_x(ggml_backend_cuda_context & ctx, const ggml_cuda_p
      static unsigned long long * tm_d = nullptr;
      if (timing && tm_d == nullptr) CUDA_CHECK(cudaMalloc(&tm_d, 16*sizeof(unsigned long long)));
      kp.tm = timing ? tm_d : nullptr;
@@ -481,7 +482,7 @@ index 41cf989..01c6435 100644
      const int nblk = ggml_cuda_info().devices[ctx.device].nsm;
      void * kargs[] = { &kp };
      void (*kernel)(const moe_x_params) = nullptr;
-@@ -819,8 +808,8 @@ void ggml_cuda_p60_mega_moe_x(ggml_backend_cuda_context & ctx, const ggml_cuda_p
+@@ -820,8 +809,8 @@ void ggml_cuda_p60_mega_moe_x(ggml_backend_cuda_context & ctx, const ggml_cuda_p
          default: P60X_K(6) break;
      }
  #undef P60X_K
@@ -646,13 +647,13 @@ index 5a611a6..64fdf4e 100644
 +    mega_launch(ctx, p60_mega_moe_kernel, kp);
  }
 diff --git a/ggml/src/ggml-cuda/p60-mt.cuh b/ggml/src/ggml-cuda/p60-mt.cuh
-index f00059b..926c522 100644
+index bd36d99..d8923a9 100644
 --- a/ggml/src/ggml-cuda/p60-mt.cuh
 +++ b/ggml/src/ggml-cuda/p60-mt.cuh
-@@ -1,6 +1,11 @@
- #pragma once
- 
- #include "common.cuh"
+@@ -7,6 +7,11 @@
+ #include "common-fastdiv.cuh"
+ #include "common-math.cuh"
+ #include "common-float.cuh"
 +#ifdef GGML_USE_HIP
 +#include <hip/hip_cooperative_groups.h>
 +#else
@@ -661,7 +662,7 @@ index f00059b..926c522 100644
  
  // Shared device helpers of the sm_60 multi-token persistent kernels (p60-mega-t.cu, p60-fa.cu).
  // Activations are fp16 in shared memory, groups of 4 stored as [x0, x2, x1, x3] so that a 32-bit weight word turns
-@@ -48,17 +53,9 @@ __device__ __forceinline__ float4 ld4h(const __half * p) {
+@@ -54,17 +59,9 @@ __device__ __forceinline__ float4 ld4h(const __half * p) {
  
  __device__ __forceinline__ float h2sum(half2 a) { const float2 f = __half22float2(a); return f.x + f.y; }
  

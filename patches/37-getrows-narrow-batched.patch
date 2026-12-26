@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/getrows.cu b/ggml/src/ggml-cuda/getrows.cu
-index ddcf0b5..b2b16c1 100644
+index e653f93..c0de623 100644
 --- a/ggml/src/ggml-cuda/getrows.cu
 +++ b/ggml/src/ggml-cuda/getrows.cu
-@@ -233,13 +233,16 @@ static void get_rows_cuda_kq(
+@@ -236,13 +236,16 @@ static void get_rows_cuda_kq(
  // The general kernel gives each gathered row its own block, which is a poor fit when the rows
  // are only a few elements wide: a scalar gather over a large index array then launches one
  // mostly-idle block per gathered row. Flatten (row, element) into a single thread index instead.
@@ -23,7 +23,7 @@ index ddcf0b5..b2b16c1 100644
  
      ggml_cuda_pdl_lc();
      const src0_t  * GGML_CUDA_RESTRICT src0 = src0_ptr;
-@@ -248,18 +251,22 @@ static __global__ void k_get_rows_float_narrow(
+@@ -251,18 +254,22 @@ static __global__ void k_get_rows_float_narrow(
      ggml_cuda_pdl_sync();
  
      const int64_t i = (int64_t) blockIdx.x*blockDim.x + threadIdx.x;
@@ -52,7 +52,7 @@ index ddcf0b5..b2b16c1 100644
  }
  
  template<typename src0_t, typename dst_t>
-@@ -286,16 +293,20 @@ static void get_rows_cuda_float(
+@@ -289,16 +296,20 @@ static void get_rows_cuda_float(
      GGML_ASSERT(ne11 <= std::numeric_limits<uint32_t>::max() / ne12);
      const uint3 ne12_fdv = init_fastdiv_values(ne12);
  

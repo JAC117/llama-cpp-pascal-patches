@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/p60-mega-x.cu b/ggml/src/ggml-cuda/p60-mega-x.cu
-index 01c6435..90f7e6f 100644
+index 2cf282d..6aa0b03 100644
 --- a/ggml/src/ggml-cuda/p60-mega-x.cu
 +++ b/ggml/src/ggml-cuda/p60-mega-x.cu
-@@ -7,6 +7,9 @@
+@@ -8,6 +8,9 @@
  #include "vecdotq.cuh"
  #include "unary.cuh"
  
@@ -12,7 +12,7 @@ index 01c6435..90f7e6f 100644
  #include <cstdio>
  #include <type_traits>
  
-@@ -46,7 +49,7 @@ template <> struct mmvq_x<GGML_TYPE_Q6_K> { [[maybe_unused]] static constexpr in
+@@ -47,7 +50,7 @@ template <> struct mmvq_x<GGML_TYPE_Q6_K> { [[maybe_unused]] static constexpr in
  
  // mul_mat_vec_q, ncols_dst = 1, 4 warps: one output row from one warp. Lane l plays thread l of each of the 4 warps.
  template <ggml_type type>

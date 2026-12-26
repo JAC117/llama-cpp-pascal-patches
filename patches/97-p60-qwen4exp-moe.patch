@@ -1,0 +1,422 @@
+diff --git a/ggml/src/ggml-cuda/fusion.cu b/ggml/src/ggml-cuda/fusion.cu
+index 8143d63..f52b1a2 100644
+--- a/ggml/src/ggml-cuda/fusion.cu
++++ b/ggml/src/ggml-cuda/fusion.cu
+@@ -3195,6 +3195,148 @@ static int p60_try_mega_gdn_qwen4(ggml_backend_cuda_context * ctx, ggml_cgraph *
+     return e - i;
+ }
+ 
++// Persistent single-token MoE half for qwen4exp (pre-normed hc_mixed input, IQ4_XS/Q4_K/Q5_K experts,
++// Q8_0 shared expert, no trailing residual add). GGML_CUDA_P60_QWEN4_MOE=0 disables it.
++static int p60_try_mega_moe_qwen4(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i) {
++    if (!ggml_cuda_info().devices[ctx->device].supports_cooperative_launch) {
++        return 0;
++    }
++    static const bool enable_q4_moe = getenv("GGML_CUDA_P60_QWEN4_MOE") == nullptr || atoi(getenv("GGML_CUDA_P60_QWEN4_MOE")) != 0;
++    if (!enable_q4_moe || ctx->curr_stream_no != 0 || ggml_cuda_p60_invar()) {
++        return 0;
++    }
++    const ggml_tensor * router_node = g->nodes[i];
++    const ggml_tensor * cur_t = nullptr;
++    if (router_node->op != GGML_OP_MUL_MAT || !router_node->src[0] || !router_node->src[1]) {
++        return 0;
++    }
++    int il = -1;
++    if (sscanf(router_node->src[0]->name, "blk.%d.ffn_gate_inp.weight", &il) != 1 ||
++            !p60_is_weight(router_node->src[0], il, "ffn_gate_inp.weight")) {
++        return 0;
++    }
++    const ggml_tensor * x_in = router_node->src[1];
++    if (!p60_f32_vec(x_in, 2048) || x_in->ne[0] != 2048 || x_in->ne[1] != 1 || x_in->ne[2] != 1 || x_in->ne[3] != 1) {
++        return 0;
++    }
++    int e = -1;
++    for (int k = i + 1; k < g->n_nodes && k < i + 120; ++k) {
++        if (g->nodes[k]->op == GGML_OP_ADD && p60_is_node(g->nodes[k], "ffn_out", il)) {
++            e = k;
++            break;
++        }
++    }
++    if (e < 0) {
++        P60_MEGA_FAIL;
++    }
++    const ggml_tensor * out_node = g->nodes[e];
++    const ggml_tensor * router = router_node->src[0];
++    const ggml_tensor * sgate = nullptr, * sg = nullptr, * su = nullptr, * sd = nullptr;
++    const ggml_tensor * gate = nullptr, * up = nullptr, * down = nullptr;
++    bool seen_softmax = false, seen_topk = false, seen_sgate_sigmoid = false;
++    const ggml_tensor * x_root = p60_view_root(x_in);
++
++    for (int k = i + 1; k < e; ++k) {
++        const ggml_tensor * t = g->nodes[k];
++        cur_t = t;
++        switch (t->op) {
++            case GGML_OP_RESHAPE: case GGML_OP_VIEW: case GGML_OP_TRANSPOSE: case GGML_OP_PERMUTE:
++            case GGML_OP_CONT: case GGML_OP_NONE: case GGML_OP_REPEAT:
++            case GGML_OP_GET_ROWS: case GGML_OP_SUM_ROWS: case GGML_OP_CLAMP:
++            case GGML_OP_DIV: case GGML_OP_MUL: case GGML_OP_ADD:
++                break;
++            case GGML_OP_MUL_MAT:
++                if (!t->src[0] || !t->src[1] || ggml_get_src_scale(t, 0) != nullptr) P60_MEGA_FAIL;
++                if      (p60_is_weight(t->src[0], il, "ffn_gate_inp_shexp.weight")) { if (t->src[1] != x_in) P60_MEGA_FAIL; sgate = t->src[0]; }
++                else if (p60_is_weight(t->src[0], il, "ffn_gate_shexp.weight"))     { if (t->src[1] != x_in) P60_MEGA_FAIL; sg    = t->src[0]; }
++                else if (p60_is_weight(t->src[0], il, "ffn_up_shexp.weight"))       { if (t->src[1] != x_in) P60_MEGA_FAIL; su    = t->src[0]; }
++                else if (p60_is_weight(t->src[0], il, "ffn_down_shexp.weight"))     { sd = t->src[0]; }
++                else P60_MEGA_FAIL;
++                break;
++            case GGML_OP_MUL_MAT_ID:
++                if (!t->src[0] || !t->src[1] || ggml_get_src_scale(t, 0) != nullptr) P60_MEGA_FAIL;
++                if      (p60_is_weight(t->src[0], il, "ffn_gate_exps.weight")) { if (p60_view_root(t->src[1]) != x_root) P60_MEGA_FAIL; gate = t->src[0]; }
++                else if (p60_is_weight(t->src[0], il, "ffn_up_exps.weight"))   { if (p60_view_root(t->src[1]) != x_root) P60_MEGA_FAIL; up   = t->src[0]; }
++                else if (p60_is_weight(t->src[0], il, "ffn_down_exps.weight")) { down = t->src[0]; }
++                else P60_MEGA_FAIL;
++                break;
++            case GGML_OP_SOFT_MAX: {
++                float scale = 0.0f, max_bias = 0.0f;
++                memcpy(&scale,    (const float *) t->op_params + 0, sizeof(float));
++                memcpy(&max_bias, (const float *) t->op_params + 1, sizeof(float));
++                if (scale != 1.0f || max_bias != 0.0f || t->src[1] != nullptr || t->src[2] != nullptr) P60_MEGA_FAIL;
++                seen_softmax = true;
++                break;
++            }
++            case GGML_OP_ARGSORT:
++            case GGML_OP_TOP_K:
++                seen_topk = true;
++                break;
++            case GGML_OP_GLU:
++                if (ggml_get_glu_op(t) != GGML_GLU_OP_SWIGLU) P60_MEGA_FAIL;
++                break;
++            case GGML_OP_UNARY: {
++                const ggml_unary_op u = ggml_get_unary_op(t);
++                if (u == GGML_UNARY_OP_SIGMOID) {
++                    seen_sgate_sigmoid = true;
++                } else if (u != GGML_UNARY_OP_SILU) {
++                    P60_MEGA_FAIL;
++                }
++                break;
++            }
++            default:
++                P60_MEGA_FAIL;
++        }
++    }
++
++    auto ok_exp = [](const ggml_tensor * t, int64_t n0, int64_t n1, int64_t n2) {
++        return t && t->ne[0] == n0 && t->ne[1] == n1 && t->ne[2] == n2 && t->ne[3] == 1 && ggml_is_contiguous(t);
++    };
++    const bool gate_ok = gate && up && gate->type == up->type &&
++        (gate->type == GGML_TYPE_IQ4_XS || gate->type == GGML_TYPE_Q4_K || gate->type == GGML_TYPE_Q5_K);
++    const bool down_ok = down &&
++        (down->type == GGML_TYPE_Q5_K || down->type == GGML_TYPE_Q4_K || down->type == GGML_TYPE_IQ4_XS);
++
++    if (!sgate || !sg || !su || !sd || !gate_ok || !down_ok ||
++            !seen_softmax || !seen_topk || !seen_sgate_sigmoid ||
++            !p60_mat(router, GGML_TYPE_F32, 2048, 256) || !p60_f32_vec(sgate, 2048) ||
++            !p60_mat(sg, GGML_TYPE_Q8_0, 2048, 512) || !p60_mat(su, GGML_TYPE_Q8_0, 2048, 512) ||
++            !p60_mat(sd, GGML_TYPE_Q8_0, 512, 2048) ||
++            !ok_exp(gate, 2048, 512, 256) || !ok_exp(up, 2048, 512, 256) || !ok_exp(down, 512, 2048, 256) ||
++            !p60_f32_vec(out_node, 2048) ||
++            ((uintptr_t) router->data & 15) != 0 || ((uintptr_t) sgate->data & 15) != 0 ||
++            ((uintptr_t) sg->data & 15) != 0 || ((uintptr_t) su->data & 15) != 0 || ((uintptr_t) sd->data & 15) != 0 ||
++            ((uintptr_t) gate->data & 15) != 0 || ((uintptr_t) up->data & 15) != 0 || ((uintptr_t) down->data & 15) != 0 ||
++            !p60_range_private(g, i, e, out_node)) {
++        P60_MEGA_FAIL;
++    }
++
++    static const bool trace = getenv("GGML_CUDA_P60_MEGA_DEBUG") != nullptr;
++    if (trace) fprintf(stderr, "p60-qwen4-moe-match device=%d layer=%d gate=%s down=%s\n",
++        ctx->device, il, ggml_type_name(gate->type), ggml_type_name(down->type));
++
++    ggml_cuda_p60_mega_moe_args a = {};
++    a.x_in        = (const float *) x_in->data;
++    a.x_out       = (float *) out_node->data;
++    a.norm        = nullptr;
++    a.eps         = 0.0f;
++    a.router      = (const float *) router->data;
++    a.sgate       = (const float *) sgate->data;
++    a.gate        = (const char *) gate->data;
++    a.up          = (const char *) up->data;
++    a.down        = (const char *) down->data;
++    a.sg          = (const char *) sg->data;
++    a.su          = (const char *) su->data;
++    a.sd          = (const char *) sd->data;
++    a.gate_type   = (int) gate->type;
++    a.down_type   = (int) down->type;
++    a.il          = il;
++    a.no_residual = true;
++
++    ggml_cuda_p60_mega_moe(*ctx, a);
++    return e - i;
++}
++
+ // f32 copy of a small bf16 weight (the MTP head's router and shared-expert gate), made once per device; bf16 -> f32 is exact
+ static const float * p60_f32_weight(ggml_backend_cuda_context * ctx, const ggml_tensor * t) {
+     if (t->type == GGML_TYPE_F32) {
+@@ -3725,7 +3867,10 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
+         static const bool enabled = (getenv("GGML_CUDA_P60_MMVQ") == nullptr || atoi(getenv("GGML_CUDA_P60_MMVQ")) != 0) &&
+             (getenv("GGML_CUDA_P60_MEGA") == nullptr || atoi(getenv("GGML_CUDA_P60_MEGA")) != 0);
+         if (enabled && ggml_cuda_info().devices[cuda_ctx->device].cc == 600) {
+-            const int n = p60_try_mega_gdn_qwen4(cuda_ctx, cgraph, i);
++            int n = p60_try_mega_gdn_qwen4(cuda_ctx, cgraph, i);
++            if (n == 0) {
++                n = p60_try_mega_moe_qwen4(cuda_ctx, cgraph, i);
++            }
+             if (n > 0) {
+                 return n;
+             }
+diff --git a/ggml/src/ggml-cuda/p60-mega.cu b/ggml/src/ggml-cuda/p60-mega.cu
+index b2b3385..1934839 100644
+--- a/ggml/src/ggml-cuda/p60-mega.cu
++++ b/ggml/src/ggml-cuda/p60-mega.cu
+@@ -19,6 +19,13 @@ constexpr int Q8_ROW_D = D / 32 * 34, Q8_ROW_V = VD / 32 * 34, CHUNK = 1088; //
+ // MoE
+ constexpr int NE = 256, NU = 8, FF = 512;
+ constexpr int Q4K_ROW = D / 256 * 144, Q5K_ROW = FF / 256 * 176, Q8_ROW_F = FF / 32 * 34;
++constexpr int IQ4XS_ROW_D = D / 256 * 136, IQ4XS_ROW_F = FF / 256 * 136;
++constexpr int Q4K_ROW_F = FF / 256 * 144, Q5K_ROW_D = D / 256 * 176;
++
++__device__ __constant__ const float k_iq4nl_f[16] = {
++    -127.f, -104.f, -83.f, -65.f, -49.f, -35.f, -22.f, -10.f,
++       1.f,   13.f,  25.f,  38.f,  53.f,  69.f,  89.f, 113.f
++};
+ 
+ // ---------------- common device helpers ----------------
+ 
+@@ -219,6 +226,99 @@ __device__ __forceinline__ float dot_q5k(const char * b, int q, const float * ac
+     return __low2float(dm) * (s0 * a0 + s1 * a1) - __high2float(dm) * (m0 * x0 + m1 * x1);
+ }
+ 
++// q4_K superblock, 64-weight chunk q against act (px layout), base = element index of the chunk
++__device__ __forceinline__ float dot_q4k_chunk(const char * b, int q, const float * act, int base) {
++    const int4 h  = __ldg((const int4 *) b);
++    const int4 qa = __ldg((const int4 *) (b + 16 + 32 * q));
++    const int4 qb = __ldg((const int4 *) (b + 32 + 32 * q));
++    const half2 dm = __halves2half2(__ushort_as_half(h.x & 0xFFFF), __ushort_as_half(h.x >> 16));
++    int s0, m0, s1, m1;
++    scale_min_k4(2 * q, h.y, h.z, h.w, s0, m0);
++    scale_min_k4(2 * q + 1, h.y, h.z, h.w, s1, m1);
++    const unsigned w[8] = {(unsigned) qa.x, (unsigned) qa.y, (unsigned) qa.z, (unsigned) qa.w,
++                           (unsigned) qb.x, (unsigned) qb.y, (unsigned) qb.z, (unsigned) qb.w};
++    float a0 = 0.f, a1 = 0.f, x0 = 0.f, x1 = 0.f;
++#pragma unroll
++    for (int i = 0; i < 8; i++) {
++        const float4 lo = *(const float4 *) &act[px(base + 4 * i)];
++        const float4 hi = *(const float4 *) &act[px(base + 32 + 4 * i)];
++        a0 += dot4(bytes_f(w[i] & 0x0F0F0F0F, 8388608.f), lo);
++        a1 += dot4(bytes_f((w[i] >> 4) & 0x0F0F0F0F, 8388608.f), hi);
++        x0 += lo.x + lo.y + lo.z + lo.w;
++        x1 += hi.x + hi.y + hi.z + hi.w;
++    }
++    return __low2float(dm) * (s0 * a0 + s1 * a1) - __high2float(dm) * (m0 * x0 + m1 * x1);
++}
++
++// IQ4_XS superblock (136 B, 8 B aligned): 8 B header [d(f16) | scales_h(u16) | scales_l(4B)] + 128 B qs
++struct iq4_ld { uint2 h, q0, q1, q2, q3; };
++
++__device__ __forceinline__ iq4_ld load_iq4xs(const char * row, int lane) {
++    const char * b = row + (lane >> 2) * 136;
++    const char * p = b + 8 + (lane & 3) * 32;
++    return {
++        __ldg((const uint2 *) b),
++        __ldg((const uint2 *) p),
++        __ldg((const uint2 *) (p + 8)),
++        __ldg((const uint2 *) (p + 16)),
++        __ldg((const uint2 *) (p + 24))
++    };
++}
++
++__device__ __forceinline__ float dot_iq4xs_core(const iq4_ld & L, int q, const float * act, int base, float lut) {
++    const float d = __half2float(__ushort_as_half(L.h.x & 0xFFFFu));
++    const unsigned sl = (L.h.y >> (8 * q)) & 0xFFu;
++    const unsigned sh = (L.h.x >> (16 + 4 * q)) & 0xFu;
++    const int ls0 = (int) ((sl & 0xFu) | ((sh & 3u) << 4)) - 32;
++    const int ls1 = (int) ((sl >> 4)   | (((sh >> 2) & 3u) << 4)) - 32;
++    const unsigned w0[4] = { L.q0.x, L.q0.y, L.q1.x, L.q1.y };
++    const unsigned w1[4] = { L.q2.x, L.q2.y, L.q3.x, L.q3.y };
++    float a0 = 0.f, a1 = 0.f;
++#pragma unroll
++    for (int i = 0; i < 4; i++) {
++        const float4 lo0 = *(const float4 *) &act[px(base + 4 * i)];
++        const float4 hi0 = *(const float4 *) &act[px(base + 16 + 4 * i)];
++        const unsigned v0 = w0[i];
++        a0 += __shfl_sync(0xffffffff, lut, (int) ( v0        & 0xFu)) * lo0.x
++            + __shfl_sync(0xffffffff, lut, (int) ((v0 >>  4) & 0xFu)) * hi0.x
++            + __shfl_sync(0xffffffff, lut, (int) ((v0 >>  8) & 0xFu)) * lo0.y
++            + __shfl_sync(0xffffffff, lut, (int) ((v0 >> 12) & 0xFu)) * hi0.y
++            + __shfl_sync(0xffffffff, lut, (int) ((v0 >> 16) & 0xFu)) * lo0.z
++            + __shfl_sync(0xffffffff, lut, (int) ((v0 >> 20) & 0xFu)) * hi0.z
++            + __shfl_sync(0xffffffff, lut, (int) ((v0 >> 24) & 0xFu)) * lo0.w
++            + __shfl_sync(0xffffffff, lut, (int) ((v0 >> 28) & 0xFu)) * hi0.w;
++
++        const float4 lo1 = *(const float4 *) &act[px(base + 32 + 4 * i)];
++        const float4 hi1 = *(const float4 *) &act[px(base + 48 + 4 * i)];
++        const unsigned v1 = w1[i];
++        a1 += __shfl_sync(0xffffffff, lut, (int) ( v1        & 0xFu)) * lo1.x
++            + __shfl_sync(0xffffffff, lut, (int) ((v1 >>  4) & 0xFu)) * hi1.x
++            + __shfl_sync(0xffffffff, lut, (int) ((v1 >>  8) & 0xFu)) * lo1.y
++            + __shfl_sync(0xffffffff, lut, (int) ((v1 >> 12) & 0xFu)) * hi1.y
++            + __shfl_sync(0xffffffff, lut, (int) ((v1 >> 16) & 0xFu)) * lo1.z
++            + __shfl_sync(0xffffffff, lut, (int) ((v1 >> 20) & 0xFu)) * hi1.z
++            + __shfl_sync(0xffffffff, lut, (int) ((v1 >> 24) & 0xFu)) * lo1.w
++            + __shfl_sync(0xffffffff, lut, (int) ((v1 >> 28) & 0xFu)) * hi1.w;
++    }
++    return d * (ls0 * a0 + ls1 * a1);
++}
++
++__device__ __forceinline__ float dot_iq4xs_ld(const iq4_ld & L, const float * xs, int lane, float lut) {
++    return dot_iq4xs_core(L, lane & 3, xs, (lane >> 2) * 256 + 64 * (lane & 3), lut);
++}
++
++__device__ __forceinline__ float dot_iq4xs_chunk(const char * b, int q, const float * act, int base, float lut) {
++    const char * p = b + 8 + 32 * q;
++    const iq4_ld L = {
++        __ldg((const uint2 *) b),
++        __ldg((const uint2 *) p),
++        __ldg((const uint2 *) (p + 8)),
++        __ldg((const uint2 *) (p + 16)),
++        __ldg((const uint2 *) (p + 24))
++    };
++    return dot_iq4xs_core(L, q, act, base, lut);
++}
++
+ // ---------------- gated delta net half ----------------
+ 
+ struct gdn_params {
+@@ -404,8 +504,18 @@ __global__ void __launch_bounds__(NT, 1) p60_mega_moe_kernel(const moe_params P)
+     const ggml_cuda_p60_mega_moe_args & A = P.a;
+     const int lane = threadIdx.x & 31, warp = threadIdx.x >> 5;
+     const int gw = warp * gridDim.x + blockIdx.x, nwg = NW * gridDim.x;
++    const float lut = k_iq4nl_f[lane & 15];
+ 
+-    block_rms_norm<false>(A.x_in, A.norm, A.eps, xs, red, scal);
++    if (A.norm != nullptr) {
++        block_rms_norm<false>(A.x_in, A.norm, A.eps, xs, red, scal);
++    } else {
++#pragma unroll
++        for (int j = 0; j < D / NT; j++) {
++            const int k = threadIdx.x + j * NT;
++            xs[px(k)] = A.x_in[k];
++        }
++        __syncthreads();
++    }
+ 
+     // phase 1: router + shared gate input (f32 rows), shared gate/up (q8_0)
+     if (gw <= NE) {
+@@ -503,22 +613,53 @@ __global__ void __launch_bounds__(NT, 1) p60_mega_moe_kernel(const moe_params P)
+             P.shout[r2 + sub] = a;
+         }
+     }
+-    auto q4row = [&](int uu) {
+-        const int r = uu - NSD, e = r / (2 * FF), j = r % (2 * FF);
+-        return (j < FF ? A.gate : A.up) + ((size_t) sel[e] * FF + (j % FF)) * Q4K_ROW;
+-    };
+     if (u < N2) {
+-        q4_ld cur = load_q4k(q4row(u), lane);
+-        for (; u < N2; u += nwg) {
+-            q4_ld nxt;
+-            if (u + nwg < N2) {
+-                nxt = load_q4k(q4row(u + nwg), lane);
++        if (A.gate_type == GGML_TYPE_IQ4_XS) {
++            auto rowp = [&](int uu) {
++                const int r = uu - NSD, e = r / (2 * FF), j = r % (2 * FF);
++                return (j < FF ? A.gate : A.up) + ((size_t) sel[e] * FF + (j % FF)) * IQ4XS_ROW_D;
++            };
++            iq4_ld cur = load_iq4xs(rowp(u), lane);
++            for (; u < N2; u += nwg) {
++                iq4_ld nxt;
++                if (u + nwg < N2) {
++                    nxt = load_iq4xs(rowp(u + nwg), lane);
++                }
++                const float a = wsum(dot_iq4xs_ld(cur, xs, lane, lut));
++                if (lane == 0) {
++                    P.egu[u - NSD] = a;
++                }
++                cur = nxt;
++            }
++        } else if (A.gate_type == GGML_TYPE_Q5_K) {
++            auto rowp = [&](int uu) {
++                const int r = uu - NSD, e = r / (2 * FF), j = r % (2 * FF);
++                return (j < FF ? A.gate : A.up) + ((size_t) sel[e] * FF + (j % FF)) * Q5K_ROW_D;
++            };
++            const int sb = lane >> 2, q = lane & 3;
++            for (; u < N2; u += nwg) {
++                const float a = wsum(dot_q5k(rowp(u) + sb * 176, q, xs, sb * 256 + 64 * q));
++                if (lane == 0) {
++                    P.egu[u - NSD] = a;
++                }
+             }
+-            const float a = wsum(dot_q4k(cur, xs, lane));
+-            if (lane == 0) {
+-                P.egu[u - NSD] = a;
++        } else {
++            auto q4row = [&](int uu) {
++                const int r = uu - NSD, e = r / (2 * FF), j = r % (2 * FF);
++                return (j < FF ? A.gate : A.up) + ((size_t) sel[e] * FF + (j % FF)) * Q4K_ROW;
++            };
++            q4_ld cur = load_q4k(q4row(u), lane);
++            for (; u < N2; u += nwg) {
++                q4_ld nxt;
++                if (u + nwg < N2) {
++                    nxt = load_q4k(q4row(u + nwg), lane);
++                }
++                const float a = wsum(dot_q4k(cur, xs, lane));
++                if (lane == 0) {
++                    P.egu[u - NSD] = a;
++                }
++                cur = nxt;
+             }
+-            cur = nxt;
+         }
+     }
+     grid_sync();
+@@ -543,18 +684,34 @@ __global__ void __launch_bounds__(NT, 1) p60_mega_moe_kernel(const moe_params P)
+         const int eg = lane >> 3, sb = (lane >> 2) & 1, q = lane & 3;
+         float x0 = 0.f, sh = 0.f;
+         if (lane == 0) {
+-            x0 = A.x_in[r];
++            if (!A.no_residual) {
++                x0 = A.x_in[r];
++            }
+             sh = __ldcg(P.shout + r);
+         }
+         float a = 0.f;
++        if (A.down_type == GGML_TYPE_IQ4_XS) {
+ #pragma unroll
+-        for (int h = 0; h < 2; h++) {
+-            const int e = eg + 4 * h;
+-            a += selw[e] * dot_q5k(A.down + ((size_t) sel[e] * D + r) * Q5K_ROW + sb * 176, q, act, e * FF + sb * 256 + 64 * q);
++            for (int h = 0; h < 2; h++) {
++                const int e = eg + 4 * h;
++                a += selw[e] * dot_iq4xs_chunk(A.down + ((size_t) sel[e] * D + r) * IQ4XS_ROW_F + sb * 136, q, act, e * FF + sb * 256 + 64 * q, lut);
++            }
++        } else if (A.down_type == GGML_TYPE_Q4_K) {
++#pragma unroll
++            for (int h = 0; h < 2; h++) {
++                const int e = eg + 4 * h;
++                a += selw[e] * dot_q4k_chunk(A.down + ((size_t) sel[e] * D + r) * Q4K_ROW_F + sb * 144, q, act, e * FF + sb * 256 + 64 * q);
++            }
++        } else {
++#pragma unroll
++            for (int h = 0; h < 2; h++) {
++                const int e = eg + 4 * h;
++                a += selw[e] * dot_q5k(A.down + ((size_t) sel[e] * D + r) * Q5K_ROW + sb * 176, q, act, e * FF + sb * 256 + 64 * q);
++            }
+         }
+         a = wsum(a);
+         if (lane == 0) {
+-            A.x_out[r] = x0 + (a + scal[1] * sh);
++            A.x_out[r] = A.no_residual ? (a + scal[1] * sh) : (x0 + (a + scal[1] * sh));
+         }
+     }
+ }
+diff --git a/ggml/src/ggml-cuda/p60-mega.cuh b/ggml/src/ggml-cuda/p60-mega.cuh
+index 99b7fca..df1ada2 100644
+--- a/ggml/src/ggml-cuda/p60-mega.cuh
++++ b/ggml/src/ggml-cuda/p60-mega.cuh
+@@ -64,6 +64,7 @@ struct ggml_cuda_p60_mega_moe_args {
+     int           down_type; // Q5_K (Q6_K in some layers, multi-token kernel only)
+     float         clamp;     // min of the expert weight sum (exact kernel only)
+     int           il;        // layer index (debug dumps)
++    bool          no_residual; // true: write (moe_out + shared_out) without adding x_in (qwen4exp HC)
+ };
+ 
+ void ggml_cuda_p60_mega_gdn(ggml_backend_cuda_context & ctx, const ggml_cuda_p60_mega_gdn_args & args);

@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/getrows.cu b/ggml/src/ggml-cuda/getrows.cu
-index fd6adac..ddcf0b5 100644
+index 9a7d7a9..e653f93 100644
 --- a/ggml/src/ggml-cuda/getrows.cu
 +++ b/ggml/src/ggml-cuda/getrows.cu
-@@ -230,6 +230,38 @@ static void get_rows_cuda_kq(
+@@ -233,6 +233,38 @@ static void get_rows_cuda_kq(
          s10, s11, s12/*, s13*/);
  }
  
@@ -41,7 +41,7 @@ index fd6adac..ddcf0b5 100644
  template<typename src0_t, typename dst_t>
  static void get_rows_cuda_float(
          const src0_t * src0_d, const int32_t * src1_d, dst_t * dst_d,
-@@ -254,6 +286,19 @@ static void get_rows_cuda_float(
+@@ -257,6 +289,19 @@ static void get_rows_cuda_float(
      GGML_ASSERT(ne11 <= std::numeric_limits<uint32_t>::max() / ne12);
      const uint3 ne12_fdv = init_fastdiv_values(ne12);
  

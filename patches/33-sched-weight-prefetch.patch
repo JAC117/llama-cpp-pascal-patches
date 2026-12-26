@@ -1,8 +1,8 @@
 diff --git a/ggml/include/ggml-backend.h b/ggml/include/ggml-backend.h
-index 4f63999..3d64741 100644
+index 2c8434b..6094e5a 100644
 --- a/ggml/include/ggml-backend.h
 +++ b/ggml/include/ggml-backend.h
-@@ -397,6 +397,16 @@ extern "C" {
+@@ -406,6 +406,16 @@ extern "C" {
      // Set a callback to be called when the compute buffers of a graph are being reallocated
      GGML_API void                 ggml_backend_sched_set_realloc_callback(ggml_backend_sched_t sched, ggml_backend_sched_realloc_callback callback, void * user_data);
  
@@ -20,7 +20,7 @@ index 4f63999..3d64741 100644
      // Meta backend
      //
 diff --git a/ggml/src/ggml-backend.cpp b/ggml/src/ggml-backend.cpp
-index 93e75af..ef6de6c 100644
+index 6ef0101..bcb0b80 100644
 --- a/ggml/src/ggml-backend.cpp
 +++ b/ggml/src/ggml-backend.cpp
 @@ -20,6 +20,7 @@
@@ -31,7 +31,7 @@ index 93e75af..ef6de6c 100644
  #include <unordered_map>
  #include <unordered_set>
  #include <vector>
-@@ -1248,6 +1249,20 @@ struct ggml_backend_sched {
+@@ -1260,6 +1261,20 @@ struct ggml_backend_sched {
      size_t context_buffer_size;
  
      bool op_offload;
@@ -52,7 +52,7 @@ index 93e75af..ef6de6c 100644
  
      int debug;
  
-@@ -2150,12 +2165,197 @@ static bool ggml_backend_sched_alloc_splits(ggml_backend_sched_t sched) {
+@@ -2248,6 +2263,195 @@ static bool ggml_backend_sched_alloc_splits(ggml_backend_sched_t sched) {
      return true;
  }
  
@@ -60,12 +60,6 @@ index 93e75af..ef6de6c 100644
 +    return ggml_backend_dev_type(ggml_backend_get_device(backend)) == GGML_BACKEND_DEVICE_TYPE_CPU;
 +}
 +
- static bool ggml_backend_sched_is_host_weight(const struct ggml_tensor * t) {
-     return t->buffer != NULL &&
-         ggml_backend_buffer_get_usage(t->buffer) == GGML_BACKEND_BUFFER_USAGE_WEIGHTS &&
-         ggml_backend_buffer_is_host(t->buffer);
- }
- 
 +static ggml_backend_buffer_t g_stage_buf    = NULL;
 +static size_t                g_stage_size   = 0;
 +static std::atomic<uint64_t> g_stage_epoch  { 0 };
@@ -124,13 +118,17 @@ index 93e75af..ef6de6c 100644
 +    return g_stage_epoch.load();
 +}
 +
-+static bool sched_is_offloaded_weight(ggml_backend_sched_t sched, const struct ggml_backend_sched_split * split, int backend_id, struct ggml_tensor * input) {
++// A host weight read by a GPU split has a copy of its own in each split (see ggml_backend_sched_split_input_copy),
++// so compare against that copy, and skip the inputs the split will not copy at all.
++static bool sched_is_offloaded_weight(ggml_backend_sched_t sched, const struct ggml_backend_sched_split * split, int input_id) {
++    struct ggml_tensor * input = split->inputs[input_id].tensor;
 +    if (split->graph.n_nodes == 0 || !input->buffer || (input->flags & GGML_TENSOR_FLAG_INPUT) ||
-+        ggml_backend_buffer_get_usage(input->buffer) != GGML_BACKEND_BUFFER_USAGE_WEIGHTS || !ggml_backend_buffer_is_host(input->buffer)) {
++        ggml_backend_buffer_get_usage(input->buffer) != GGML_BACKEND_BUFFER_USAGE_WEIGHTS || !ggml_backend_buffer_is_host(input->buffer) ||
++        !ggml_backend_sched_split_input_requires_copy(sched, &split->inputs[input_id])) {
 +        return false;
 +    }
 +    const ggml_tensor * node = split->graph.nodes[0];
-+    return node->op == GGML_OP_MUL_MAT_ID && node->src[0] == tensor_copy(input, backend_id, sched->cur_copy);
++    return node->op == GGML_OP_MUL_MAT_ID && node->src[0] == ggml_backend_sched_split_input_copy(sched, split, input_id);
 +}
 +
 +static void sched_wpf_view(ggml_backend_sched_t sched, const ggml_tensor * like, size_t off, ggml_tensor * out) {
@@ -211,8 +209,8 @@ index 93e75af..ef6de6c 100644
 +    for (int j = split_id + 1; j < sched->n_splits && sched->wpf_n < 8; ++j) {
 +        struct ggml_backend_sched_split * sp = &splits[j];
 +        for (int k = 0; k < sp->n_inputs; ++k) {
-+            struct ggml_tensor * in = sp->inputs[k];
-+            if (!sched_is_offloaded_weight(sched, sp, sp->backend_id, in) ||
++            struct ggml_tensor * in = sp->inputs[k].tensor;
++            if (!sched_is_offloaded_weight(sched, sp, k) ||
 +                    ggml_backend_get_device(sched->backends[sp->backend_id]) != ggml_backend_get_device(sched->wpf_backend)) {
 +                continue;
 +            }
@@ -248,9 +246,9 @@ index 93e75af..ef6de6c 100644
 +
 +
  // returns true if the copy is reading asynchronously from host memory, to safely write to the memory a synchronization on the split backend is then needed
- static bool ggml_backend_sched_copy_input(ggml_backend_sched_t sched, struct ggml_backend_sched_split * split, struct ggml_tensor * input) {
+ static bool ggml_backend_sched_copy_input(ggml_backend_sched_t sched, struct ggml_backend_sched_split * split, int input_id) {
      const int split_backend_id = split->backend_id;
-@@ -2200,6 +2400,10 @@ static bool ggml_backend_sched_copy_input(ggml_backend_sched_t sched, struct ggm
+@@ -2293,6 +2497,10 @@ static bool ggml_backend_sched_copy_input(ggml_backend_sched_t sched, struct ggm
          ggml_backend_synchronize(split_backend);
      }
  
@@ -261,7 +259,7 @@ index 93e75af..ef6de6c 100644
      if (sched->callback_copy != NULL && ggml_backend_sched_is_host_weight(input) &&
          sched->callback_copy(split_backend, input, input_cpy, &split->graph, sched->callback_copy_user_data)) {
          return false;
-@@ -2285,6 +2489,41 @@ static enum ggml_status ggml_backend_sched_compute_splits(ggml_backend_sched_t s
+@@ -2378,6 +2586,41 @@ static enum ggml_status ggml_backend_sched_compute_splits(ggml_backend_sched_t s
      struct ggml_backend_sched_split * splits = sched->splits;
  
      int prev_backend_id = -1;
@@ -283,7 +281,7 @@ index 93e75af..ef6de6c 100644
 +        bool offload = false;
 +        for (int i = 0; i < sched->n_splits && !offload; i++) {
 +            for (int k = 0; k < splits[i].n_inputs && !offload; k++) {
-+                offload = sched_is_offloaded_weight(sched, &splits[i], splits[i].backend_id, splits[i].inputs[k]);
++                offload = sched_is_offloaded_weight(sched, &splits[i], k);
 +            }
 +        }
 +        for (int i = 0; i < sched->n_splits && offload && !sched->wpf_off_graph; i++) {
@@ -303,7 +301,7 @@ index 93e75af..ef6de6c 100644
  
      for (int split_id = 0; split_id < sched->n_splits; split_id++) {
          struct ggml_backend_sched_split * split = &splits[split_id];
-@@ -2329,6 +2568,9 @@ static enum ggml_status ggml_backend_sched_compute_splits(ggml_backend_sched_t s
+@@ -2422,6 +2665,9 @@ static enum ggml_status ggml_backend_sched_compute_splits(ggml_backend_sched_t s
              if (ec != GGML_STATUS_SUCCESS) {
                  return ec;
              }
@@ -313,7 +311,7 @@ index 93e75af..ef6de6c 100644
          } else {
              // similar to ggml_backend_compare_graph_backend
              for (int j0 = 0; j0 < split->graph.n_nodes; j0++) {
-@@ -2469,6 +2711,15 @@ void ggml_backend_sched_free(ggml_backend_sched_t sched) {
+@@ -2604,6 +2850,15 @@ void ggml_backend_sched_free(ggml_backend_sched_t sched) {
          }
          ggml_backend_event_free(sched->prefetch_events[b]);
      }

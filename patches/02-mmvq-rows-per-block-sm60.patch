@@ -1,10 +1,10 @@
 diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
-index 5a4a610..cc079ee 100644
+index 1c40c7e..eb3eeb1 100644
 --- a/ggml/src/ggml-cuda/mmvq.cu
 +++ b/ggml/src/ggml-cuda/mmvq.cu
-@@ -660,14 +660,31 @@ static constexpr __host__ __device__ int calc_rows_per_block(ggml_type type, int
-                 if (table_id == MMVQ_PARAMETERS_GB10) {
-                     return type == GGML_TYPE_IQ2_S || type == GGML_TYPE_IQ3_S ? 2 : 1;
+@@ -716,14 +716,31 @@ static constexpr __host__ __device__ int calc_rows_per_block(ggml_type type, int
+                 if (table_id == MMVQ_PARAMETERS_TURING && (type == GGML_TYPE_TQ1_0 || type == GGML_TYPE_TQ2_0)) {
+                     return 4;
                  }
 -                return (table_id == MMVQ_PARAMETERS_GENERIC || table_id == MMVQ_PARAMETERS_PASCAL_DP4A || table_id == MMVQ_PARAMETERS_RDNA1) && mmvq_two_rows_ncols1(type) ? 2 : 1;
 +                // One output row per block re-reads the q8_1 activation row from L2 once per

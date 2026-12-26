@@ -490,13 +490,19 @@ index 0000000..212133f
 +}
 diff --git a/ggml/src/ggml-cuda/mmvq-f16-sm60.cuh b/ggml/src/ggml-cuda/mmvq-f16-sm60.cuh
 new file mode 100644
-index 0000000..8bdebd1
+index 0000000..a5411d3
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/mmvq-f16-sm60.cuh
-@@ -0,0 +1,12 @@
+@@ -0,0 +1,18 @@
 +#pragma once
 +
-+#include "common.cuh"
++#include "common-arch.cuh"
++#include "common-context.cuh"
++#include "common-launch.cuh"
++#include "common-reduce.cuh"
++#include "common-fastdiv.cuh"
++#include "common-math.cuh"
++#include "common-float.cuh"
 +
 +// Q4_1 GEMV specialised for sm_60 (GP100): no DP4A, but full-rate HFMA2.
 +// Returns false when the shape or type does not qualify; the caller then falls back to plain MMVQ.
@@ -507,16 +513,18 @@ index 0000000..8bdebd1
 +void ggml_cuda_mmvq_f16_sm60(
 +    ggml_backend_cuda_context & ctx, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst);
 diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
-index f1582f2..8a629a0 100644
+index b26349e..dde9e8b 100644
 --- a/ggml/src/ggml-cuda/mmvq.cu
 +++ b/ggml/src/ggml-cuda/mmvq.cu
-@@ -1,4 +1,5 @@
+@@ -6,6 +6,7 @@
+ #include "common-math.cuh"
  #include "mmvq.cuh"
+ #include "convert.cuh"
 +#include "mmvq-f16-sm60.cuh"
  #include "quantize.cuh"
+ #include "fusion.cuh"
  #include "unary.cuh"
- #include "vecdotq.cuh"
-@@ -1728,6 +1729,13 @@ void ggml_cuda_mul_mat_vec_q(
+@@ -2097,6 +2098,13 @@ void ggml_cuda_mul_mat_vec_q(
          }
      }
  
@@ -528,5 +536,5 @@ index f1582f2..8a629a0 100644
 +    }
 +
      const int64_t ne10_padded = GGML_PAD(ne10, MATRIX_ROW_PADDING);
-     ggml_cuda_pool_alloc<char> src1_q8_1_scoped(ctx.pool());
-     char * src1_q8_1_d = nullptr;
+     ggml_cuda_pool_alloc<char> src1_q8_1(ctx.pool());
+     const void * src1_q8_1_d = mmvq_get_src1_q8_1(ctx, src1, src1_q8_1, stream);
